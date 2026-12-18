@@ -1,0 +1,6 @@
+node_modules/
+dist/
+
+# copyrighted media: kept locally, never published
+public/music/*.mp3
+*.mp4
