@@ -7,6 +7,8 @@ import { createSoundtrack } from './song';
 const fmt = (n) => n.toLocaleString('en-US');
 const mmss = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+const isFrozen = () => new URLSearchParams(window.location.search).has('freeze');
+
 export default function App() {
   const canvasRef = useRef(null);
   const engineRef = useRef(null);
@@ -14,7 +16,8 @@ export default function App() {
   const timeRef = useRef(0);
   const [t, setT] = useState(0);
   const [counts, setCounts] = useState(null);
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(() => !isFrozen()); // sound is on unless muted
+  const [gate, setGate] = useState(false); // waiting for the tap that lets the browser play sound
   const [source, setSource] = useState(null);
 
   useEffect(() => {
@@ -26,7 +29,8 @@ export default function App() {
       phrases: PHRASES,
       startTime,
       songTime: () => padRef.current?.time() ?? null,
-      frozen: params.has('freeze'),
+      frozen: isFrozen(),
+      autoplay: false, // the sound effect below starts the film
       onTick: (time) => {
         timeRef.current = time;
         const q = Math.round(time * 20) / 20;
@@ -44,7 +48,32 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => () => padRef.current?.close(), []);
+  // Start the film with the song. If the browser blocks sound, wait for one tap.
+  useEffect(() => {
+    if (isFrozen()) return undefined;
+    let live = true;
+    const track = createSoundtrack();
+    padRef.current = track;
+    // slow connection: don't hold the rose back, the song joins in sync once loaded
+    const slow = setTimeout(() => engineRef.current?.play(), 4000);
+    track.toggle(() => timeRef.current).then((r) => {
+      clearTimeout(slow);
+      if (!live) return;
+      if (r.blocked) {
+        setGate(true);
+        return;
+      }
+      setSound(r.on);
+      setSource(r.source);
+      engineRef.current?.play();
+    });
+    return () => {
+      live = false;
+      clearTimeout(slow);
+      padRef.current?.close();
+      padRef.current = null;
+    };
+  }, []);
 
   const script = useMemo(() => (counts ? buildScript(PHRASES, counts) : []), [counts]);
   const visible = script.filter((l) => l.t <= t).slice(-9);
@@ -64,6 +93,11 @@ export default function App() {
     padRef.current?.seek(s);
   };
   const replay = () => seek(0);
+  const begin = () => {
+    setGate(false);
+    engineRef.current?.play();
+    toggleSound();
+  };
   const toggleSound = async () => {
     if (!padRef.current) padRef.current = createSoundtrack();
     const r = await padRef.current.toggle(() => timeRef.current);
@@ -119,6 +153,12 @@ export default function App() {
         </button>
       </section>
 
+      {gate && (
+        <button className="gate" onClick={begin} autoFocus>
+          <span>♪ tap anywhere to begin</span>
+        </button>
+      )}
+
       <aside className="side">
         <h1>
           {fmt(total)} ways to say <em>“i love you”</em>
@@ -157,7 +197,7 @@ export default function App() {
         </nav>
 
         <button className="replay" onClick={replay}>↺ replay</button>
-        {sound && (
+        {sound && source && (
           <p className="now-playing">
             {source === 'song' ? '♪ now playing · Love Me — JMSN' : '♪ soft pad · add public/music/love-me.mp3 for the song'}
           </p>

@@ -14,7 +14,7 @@ import { READ_LANGS } from './phrases';
  * Owns the WebGL side: renderer, the instanced word-rose, camera choreography.
  * Everything visual is a pure function of the timeline time t, so seeking is free.
  */
-export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0, frozen = false }) {
+export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0, frozen = false, autoplay = true }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   // pure black: the composer's render target clears without colour conversion,
@@ -115,7 +115,7 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
   resize();
 
   let t = startTime;
-  let playing = !frozen;
+  let playing = !frozen && autoplay;
   let free = false; // after the film ends the user can orbit
   let last = performance.now();
   let raf = 0;
@@ -168,6 +168,9 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
 
   return {
     counts: { count: rose.count, petalCount: rose.petalCount, stemCount: rose.stemCount },
+    play() {
+      playing = !frozen;
+    },
     seek(nt) {
       t = Math.max(0, Math.min(END, nt));
       free = false;

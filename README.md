@@ -13,7 +13,7 @@ npm run dev
 
 ## Music
 
-The speaker button plays `public/music/love-me.mp3` if it exists. The song isn't included in this repo, so add your own copy there. The song drives the animation: it starts at 1:37 so the chorus "love me" lands on the bloom, and each "love me" after it opens the petals further. The times are in `LOVE_ME_IN_SONG` in `src/rose/timeline.js`; they need changing if your copy is a different edit. Without it, the button plays a soft ambient tune generated in code.
+Sound is on from the start (the speaker button mutes it). Browsers that block autoplay get a "tap anywhere to begin" screen first. The music is `public/music/love-me.mp3` if it exists. The song isn't included in this repo, so add your own copy there. The song drives the animation: it starts at 1:37 so the chorus "love me" lands on the bloom, and each "love me" after it opens the petals further. The times are in `LOVE_ME_IN_SONG` in `src/rose/timeline.js`; they need changing if your copy is a different edit. Without it, you get a soft ambient tune generated in code.
 
 ## Where things live
 

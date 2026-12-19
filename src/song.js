@@ -17,6 +17,7 @@ export function createSoundtrack() {
   let usePad = false;
   let pad = null;
   let on = false;
+  let closed = false;
   let synced = false; // false until the song has jumped to the animation's position
   let fadeId = 0;
 
@@ -35,7 +36,8 @@ export function createSoundtrack() {
 
   return {
     /**
-     * Returns { on, source } where source is 'song' or 'pad'.
+     * Returns { on, source } where source is 'song' or 'pad', or { blocked: true } when the
+     * browser won't allow sound until the visitor interacts with the page.
      * getTime gives the animation time, so the song joins in sync with the rose.
      */
     async toggle(getTime) {
@@ -45,11 +47,17 @@ export function createSoundtrack() {
           try {
             synced = false;
             await audio.play();
+            if (!on || closed) return { on: false, source: null };
             audio.currentTime = SONG_OFFSET + getTime();
             synced = true;
             fadeTo(0.85);
             return { on, source: 'song' };
-          } catch {
+          } catch (err) {
+            if (!on || closed) return { on: false, source: null }; // muted or closed while loading
+            if (err.name === 'NotAllowedError' || navigator.userActivation?.hasBeenActive === false) {
+              on = false;
+              return { on, source: null, blocked: true };
+            }
             usePad = true; // file missing or unplayable
           }
         } else {
@@ -70,6 +78,7 @@ export function createSoundtrack() {
       return audio.currentTime - SONG_OFFSET;
     },
     close() {
+      closed = true;
       cancelAnimationFrame(fadeId);
       audio.pause();
       audio.src = '';
