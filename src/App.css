@@ -53,11 +53,7 @@ body {
 .corner.bl { bottom: 16px; left: 16px; border-right: 0; border-top: 0; border-bottom-left-radius: 6px; }
 .corner.br { bottom: 16px; right: 16px; border-left: 0; border-top: 0; border-bottom-right-radius: 6px; }
 
-.chips {
-  position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
-  display: flex; gap: 6px; padding: 4px; border-radius: 999px;
-  background: rgba(10, 6, 8, 0.55); backdrop-filter: blur(6px);
-}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   font: 500 12px var(--mono); color: var(--muted);
   background: transparent; border: 1px solid #2e2228; border-radius: 999px;
@@ -145,6 +141,11 @@ body {
 .replay:hover { border-color: var(--blush); color: var(--blush); }
 .now-playing { margin: 0; font: 400 12px var(--mono); color: var(--blush); }
 .hint { margin: 0; font: 400 11px var(--mono); color: var(--muted); }
+
+.links { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font: 400 12px var(--mono); }
+.links a { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); text-decoration: none; }
+.links a:hover { color: var(--blush); }
+.links svg { width: 15px; height: 15px; fill: currentColor; }
 
 /* ---------- phone / portrait ---------- */
 @media (max-width: 900px) {
