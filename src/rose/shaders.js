@@ -4,6 +4,7 @@ uniform float uGather;
 uniform float uStem;
 uniform float uOpen;
 uniform float uPulse;
+uniform float uCalm; // 1: hide words until they are close to landing
 uniform float uHighlight;
 uniform float uHighlightAmt;
 uniform vec2 uAtlasSize;
@@ -47,8 +48,9 @@ void main() {
     cos(uTime * 0.27 + seed * 0.6)) * 0.2;
   vec3 sc = aScatter + drift;
 
-  vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-  vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  // camera axes in this rose's own space (model matrices only rotate and move)
+  vec3 camR = vec3(modelViewMatrix[0][0], modelViewMatrix[1][0], modelViewMatrix[2][0]);
+  vec3 camU = vec3(modelViewMatrix[0][1], modelViewMatrix[1][1], modelViewMatrix[2][1]);
 
   vec3 c = mix(sc, target, p);
   float sw = sin(3.14159 * p);
@@ -63,17 +65,15 @@ void main() {
   float hl = isHl * uHighlightAmt;
   // only ~1 in 12 words drifts visibly in the dark; the rest fade in mid-flight
   float floater = step(fract(aMeta.y * 173.13 + aMeta.x * 0.371), 0.085);
-  float vis = max(floater * appear, smoothstep(0.05, 0.6, p));
+  float vis = mix(max(floater * appear, smoothstep(0.05, 0.6, p)), smoothstep(0.72, 0.97, p), uCalm);
   vec2 px = (aRect.zw - aRect.xy) * uAtlasSize;
   float aspect = px.x / px.y;
-  // long phrases get smaller once woven, so they hug the surface instead of sticking out
-  float base = mix(aMeta.z, min(aMeta.z, 0.27 / aspect), p);
-  float size = base * mix(1.6, 1.0, p) * (1.0 + hl * 0.9);
+  float size = aMeta.z * mix(1.6, 1.0, p) * (1.0 + hl * 0.9);
 
   // aX0/aX1 carry a width scale in their length (words are narrower on the closed bud)
   float squeeze = mix(1.0, mix(length(aX0), length(aX1), uOpen), p);
   vec3 world = c + X * (position.x * size * aspect * squeeze) + Y * (position.y * size);
-  vec4 mv = viewMatrix * vec4(world, 1.0);
+  vec4 mv = modelViewMatrix * vec4(world, 1.0);
   gl_Position = projectionMatrix * mv;
 
   vUv = mix(aRect.xy, aRect.zw, uv);
@@ -106,7 +106,7 @@ attribute vec3 aP0;
 attribute vec3 aP1;
 attribute vec3 aColor;
 attribute vec3 aInfo; // u, v, layer (0 heart .. 1 outside)
-attribute vec2 aKind; // 0 petal, 1 leaf, 2 stem, 3 sepal; delay
+attribute vec2 aKind; // 0 petal, 1 leaf, 2 stem, 3 sepal, 4 paper/ribbon; delay
 varying vec3 vColor;
 varying vec3 vInfo;
 varying vec2 vKind;
@@ -114,7 +114,7 @@ void main() {
   vColor = aColor;
   vInfo = aInfo;
   vKind = aKind;
-  gl_Position = projectionMatrix * viewMatrix * vec4(mix(aP0, aP1, uOpen), 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(mix(aP0, aP1, uOpen), 1.0);
 }
 `;
 
@@ -142,7 +142,9 @@ void main() {
   float gap = smoothstep(0.0, 0.035, min(1.0 - vInfo.y, (1.0 - abs(vInfo.x)) * 0.8));
   float body = 0.3 * gap * smoothstep(0.0, 0.5, vInfo.y + 0.15);
   float edge = 1.0 - abs(vInfo.x);
-  if (vKind.x > 2.5) {
+  if (vKind.x > 3.5) {
+    body = 0.42 * smoothstep(0.0, 0.03, edge);
+  } else if (vKind.x > 2.5) {
     body = 0.3 * smoothstep(0.0, 0.25, edge);
   } else if (vKind.x > 1.5) {
     body = 0.3;

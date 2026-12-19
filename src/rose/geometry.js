@@ -3,12 +3,12 @@ import { ATLAS_W, ATLAS_H } from './atlas';
 
 export const HEAD_Y = 1.5;
 const STEM_BOTTOM = -3.4;
-const TAU = Math.PI * 2;
+export const TAU = Math.PI * 2;
 
-const lerp = (a, b, t) => a + (b - a) * t;
+export const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let a = seed;
   return () => {
     a |= 0;
@@ -38,7 +38,7 @@ function petalColor(x, out) {
 }
 const GREEN_STOPS = ['#1d5a3a', '#3c9160', '#74c48a', '#c3edc6'].map((h) => new THREE.Color(h));
 
-function ramp(stops, t, out) {
+export function ramp(stops, t, out) {
   const x = clamp01(t) * (stops.length - 1);
   const i = Math.min(Math.floor(x), stops.length - 2);
   return out.copy(stops[i]).lerp(stops[i + 1], x - i);
@@ -138,12 +138,12 @@ function petalFrame(pt, st, u, v, side) {
   return { p, x, y, n, perU, rad: Math.hypot(p.x, p.z) };
 }
 
-const aspects = (rects) => (i) =>
+export const aspects = (rects) => (i) =>
   ((rects[i * 4 + 2] - rects[i * 4]) * ATLAS_W) / ((rects[i * 4 + 3] - rects[i * 4 + 1]) * ATLAS_H);
 
 /** Sets words in tidy rows across both faces of every petal, like lines on a page. */
-function layoutPetalWords(petals, phraseCount, rects, rng) {
-  const ROW = 0.0245; // line spacing
+function layoutPetalWords(petals, phraseCount, rects, rng, textScale) {
+  const ROW = 0.0245 * textScale; // line spacing
   const TEXT = ROW * 1.28; // atlas cells have padding, so lines may overlap a little
   const words = [];
   const aspectOf = aspects(rects);
@@ -223,17 +223,23 @@ function sepalPoint(k, q, s, open, out = new THREE.Vector3()) {
 }
 const sepalDelay = (s) => 0.5 + 0.18 * s;
 
-const LEAVES = [
-  { y: -0.35, dir: [1, 0.5, 0.3], len: 1.2 },
-  { y: -1.45, dir: [-1, 0.45, 0.25], len: 1.35 },
-  { y: 0.4, dir: [-0.85, 0.6, 0.3], len: 0.82 },
-].map((l) => {
+const placeLeaf = (l) => {
   const d = new THREE.Vector3(...l.dir).normalize();
   // face up, rolled a little towards the viewer so the blade shows
   const n = new THREE.Vector3(0, 1, 0.6);
   n.addScaledVector(d, -n.dot(d)).normalize();
   return { ...l, d, n, side: new THREE.Vector3().crossVectors(d, n), base: stemPoint(l.y) };
-});
+};
+const LEAVES = [
+  { y: -0.35, dir: [1, 0.5, 0.3], len: 1.2 },
+  { y: -1.45, dir: [-1, 0.45, 0.25], len: 1.35 },
+  { y: 0.4, dir: [-0.85, 0.6, 0.3], len: 0.82 },
+].map(placeLeaf);
+/** Roses in the bouquet only carry leaves up by the flower, above the paper. */
+export const BOUQUET_LEAVES = [
+  { y: 0.45, dir: [-0.85, 0.75, 0.3], len: 0.8 },
+  { y: 0.6, dir: [0.8, 0.8, -0.35], len: 0.85 },
+].map(placeLeaf);
 const STALK = 0.1; // share of the leaf's length that is bare stalk
 const TEETH = 20;
 const VEINS = 10; // keep STALK and VEINS in step with shaders.js
@@ -257,7 +263,9 @@ const leafDelay = (leaf, s) => 0.7 * clamp01(0.35 * stemH(leaf.y) + 0.1 + 0.45 *
  * Sets phrases end to end along a line. at(t, open) gives { p, x, n }: position, reading
  * direction and the face the text sits on.
  */
-function setLine(words, { at, length, size, tone, delay, morph = false, phraseCount, aspectOf, rng }) {
+export function setLine(words, {
+  at, length, size, tone, delay, morph = false, stops = GREEN_STOPS, maxWidth = 0.26, phraseCount, aspectOf, rng,
+}) {
   let pos = rng() * 0.02;
   while (pos < length - size) {
     const room = length - pos;
@@ -266,9 +274,9 @@ function setLine(words, { at, length, size, tone, delay, morph = false, phraseCo
       const c = Math.floor(rng() * phraseCount);
       const a = Math.abs(aspectOf(c));
       if (a < aspect) { phrase = c; aspect = a; }
-      if (a * size * 0.8 <= Math.min(room, 0.26)) break;
+      if (a * size * 0.8 <= Math.min(room, maxWidth)) break;
     }
-    const sz = Math.min(size, Math.min(room, 0.26) / aspect);
+    const sz = Math.min(size, Math.min(room, maxWidth) / aspect);
     if (sz < size * 0.5) break;
     const t = (pos + (sz * aspect) / 2) / length;
     pos += sz * aspect + 0.003;
@@ -279,7 +287,7 @@ function setLine(words, { at, length, size, tone, delay, morph = false, phraseCo
     const a = place(0), b = morph ? place(1) : a;
     words.push({
       phrase, p0: a.p, p1: b.p, x0: a.x, x1: b.x, y0: a.y, y1: b.y,
-      color: ramp(GREEN_STOPS, tone(t) + (rng() - 0.5) * 0.12, new THREE.Color()),
+      color: ramp(stops, tone(t) + (rng() - 0.5) * 0.12, new THREE.Color()),
       delay: Math.min(0.7, delay(t) + rng() * 0.05),
       size: sz,
       isStem: true,
@@ -287,7 +295,7 @@ function setLine(words, { at, length, size, tone, delay, morph = false, phraseCo
   }
 }
 
-function layoutGreenWords(phraseCount, rects, rng) {
+function layoutGreenWords(phraseCount, rects, rng, leaves) {
   const words = [];
   const common = { phraseCount, aspectOf: aspects(rects), rng };
   const V3 = () => new THREE.Vector3();
@@ -329,7 +337,7 @@ function layoutGreenWords(phraseCount, rects, rng) {
     }
 
     // leaves: three lines of text between each pair of veins
-    for (const leaf of LEAVES) {
+    for (const leaf of leaves) {
       for (let r = 0; r < VEINS * 4; r++) {
         if (r % 4 === 0) continue;
         const s = STALK + ((1 - STALK) * r) / (VEINS * 4);
@@ -361,12 +369,11 @@ function layoutGreenWords(phraseCount, rects, rng) {
 
 /* ---------- solid surfaces ---------- */
 
-const KIND = { petal: 0, leaf: 1, plain: 2, sepal: 3 };
+export const KIND = { petal: 0, leaf: 1, plain: 2, sepal: 3, sheet: 4 };
 
-/** Solid shapes under the words: they hide whatever is behind, so each one reads. */
-function buildSurface(petals) {
+/** Collects solid shapes. They sit under the words and hide whatever is behind. */
+export function createGrid() {
   const out = { p0: [], p1: [], color: [], info: [], kind: [], index: [] };
-  const c = new THREE.Color();
   // point(u, v, open), u in [-1,1], v in [0,1]
   const grid = (nu, nv, kind, point, tone, info, delay) => {
     const base = out.p0.length / 3;
@@ -386,20 +393,27 @@ function buildSurface(petals) {
       }
     }
   };
+  return { out, grid };
+}
+
+function buildSurface(petals, leaves, detail) {
+  const n = (x) => Math.round(x * detail);
+  const { out, grid } = createGrid();
+  const c = new THREE.Color();
   const p = new THREE.Vector3();
   for (const pt of petals) {
-    grid(36, 30, KIND.petal, (u, v, open) => petalPoint(pt, open ? pt.open : pt.bud, u, v, p),
+    grid(n(36), n(30), KIND.petal, (u, v, open) => petalPoint(pt, open ? pt.open : pt.bud, u, v, p),
       (u, v) => petalTone(pt, u, v, 0, c), pt.f, () => 0);
   }
   const yAt = (v) => lerp(STEM_BOTTOM, STEM_TOP, v);
-  grid(20, 120, KIND.plain, (u, v) => stemSurface(u * Math.PI, yAt(v), p),
+  grid(n(20), n(120), KIND.plain, (u, v) => stemSurface(u * Math.PI, yAt(v), p),
     () => ramp(GREEN_STOPS, 0.35, c), 0, (v) => stemDelay(yAt(v)));
   for (let k = 0; k < SEPALS; k++) {
     grid(8, 24, KIND.sepal, (u, v, open) => sepalPoint(k, u, v, open, p),
       (u, v) => ramp(GREEN_STOPS, 0.35 + 0.3 * v, c), 0, sepalDelay);
   }
-  for (const leaf of LEAVES) {
-    grid(28, 200, KIND.leaf, (u, v) => leafPoint(leaf, u, v, p),
+  for (const leaf of leaves) {
+    grid(n(28), n(200), KIND.leaf, (u, v) => leafPoint(leaf, u, v, p),
       (u) => ramp(GREEN_STOPS, 0.35 + 0.35 * Math.abs(u), c), 0, (v) => leafDelay(leaf, v));
   }
   return out;
@@ -407,63 +421,45 @@ function buildSurface(petals) {
 
 /* ---------- builder ---------- */
 
-export function buildRose(phraseCount, rects, { seed = 7 } = {}) {
-  const rng = mulberry32(seed);
-  const petals = makePetals(rng);
-  const words = layoutPetalWords(petals, phraseCount, rects, rng);
-  const petalCount = words.length;
-  const greens = layoutGreenWords(phraseCount, rects, rng);
-  const stemTotal = greens.length;
-  const count = petalCount + stemTotal;
-
+/** Turns a list of laid-out words into instanced attributes. */
+export function packWords(words, rects, rng) {
+  const count = words.length;
   const A = {
-    aScatter: { array: new Float32Array(count * 3), size: 3 },
-    aP0: { array: new Float32Array(count * 3), size: 3 },
-    aP1: { array: new Float32Array(count * 3), size: 3 },
-    aX0: { array: new Float32Array(count * 3), size: 3 },
-    aX1: { array: new Float32Array(count * 3), size: 3 },
-    aY0: { array: new Float32Array(count * 3), size: 3 },
-    aY1: { array: new Float32Array(count * 3), size: 3 },
-    aColor: { array: new Float32Array(count * 3), size: 3 },
     aMeta: { array: new Float32Array(count * 4), size: 4 }, // phrase, delay, size, isStem
     aRect: { array: new Float32Array(count * 4), size: 4 },
   };
-  const phraseOf = new Uint16Array(count);
-
-  const tmp = new THREE.Vector3();
-  const col = new THREE.Color();
-
-  function scatter(out) {
+  for (const name of ['aScatter', 'aP0', 'aP1', 'aX0', 'aX1', 'aY0', 'aY1', 'aColor']) {
+    A[name] = { array: new Float32Array(count * 3), size: 3 };
+  }
+  words.forEach((w, i) => {
+    // where the word floats before it is woven in
     const th = rng() * TAU;
     const ph = Math.acos(2 * rng() - 1);
     const r = 2.8 + Math.pow(rng(), 0.7) * 7;
-    return out.set(
-      r * Math.sin(ph) * Math.cos(th),
-      0.6 + r * Math.cos(ph) * 0.65,
-      r * Math.sin(ph) * Math.sin(th)
-    );
-  }
+    A.aScatter.array.set(
+      [r * Math.sin(ph) * Math.cos(th), 0.6 + r * Math.cos(ph) * 0.65, r * Math.sin(ph) * Math.sin(th)], i * 3);
+    w.p0.toArray(A.aP0.array, i * 3);
+    w.p1.toArray(A.aP1.array, i * 3);
+    w.x0.toArray(A.aX0.array, i * 3);
+    w.x1.toArray(A.aX1.array, i * 3);
+    w.y0.toArray(A.aY0.array, i * 3);
+    w.y1.toArray(A.aY1.array, i * 3);
+    w.color.toArray(A.aColor.array, i * 3);
+    A.aMeta.array.set([w.phrase, w.delay, w.size, w.isStem ? 1 : 0], i * 4);
+    A.aRect.array.set(rects.subarray(w.phrase * 4, w.phrase * 4 + 4), i * 4);
+  });
+  return { attributes: A, count };
+}
 
-  let idx = 0;
-  function push({ phrase = Math.floor(rng() * phraseCount), p0, p1, x0, x1, y0, y1, color, delay, size, isStem }) {
-    const i = idx++;
-    phraseOf[i] = phrase;
-    scatter(tmp).toArray(A.aScatter.array, i * 3);
-    p0.toArray(A.aP0.array, i * 3);
-    (p1 || p0).toArray(A.aP1.array, i * 3);
-    x0.toArray(A.aX0.array, i * 3);
-    (x1 || x0).toArray(A.aX1.array, i * 3);
-    y0.toArray(A.aY0.array, i * 3);
-    (y1 || y0).toArray(A.aY1.array, i * 3);
-    A.aColor.array[i * 3] = color.r;
-    A.aColor.array[i * 3 + 1] = color.g;
-    A.aColor.array[i * 3 + 2] = color.b;
-    A.aMeta.array.set([phrase, delay, size, isStem ? 1 : 0], i * 4);
-    A.aRect.array.set(rects.subarray(phrase * 4, phrase * 4 + 4), i * 4);
-  }
-
-  for (const w of words) push(w);
-  for (const w of greens) push(w);
-
-  return { attributes: A, surface: buildSurface(petals), count, petalCount, stemCount: stemTotal, phraseOf };
+export function buildRose(phraseCount, rects, { seed = 7, leaves = LEAVES, textScale = 1, detail = 1 } = {}) {
+  const rng = mulberry32(seed);
+  const petals = makePetals(rng);
+  const words = layoutPetalWords(petals, phraseCount, rects, rng, textScale);
+  const greens = layoutGreenWords(phraseCount, rects, rng, leaves);
+  return {
+    ...packWords([...words, ...greens], rects, rng),
+    surface: buildSurface(petals, leaves, detail),
+    petalCount: words.length,
+    stemCount: greens.length,
+  };
 }

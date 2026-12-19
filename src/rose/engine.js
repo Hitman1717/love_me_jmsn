@@ -5,9 +5,10 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildAtlas, ATLAS_W, ATLAS_H } from './atlas';
-import { buildRose } from './geometry';
+import { buildRose, BOUQUET_LEAVES } from './geometry';
+import { rosePlacements, placementMatrix, buildWrap, buildRibbon } from './bouquet';
 import { vertexShader, fragmentShader, petalVertexShader, petalFragmentShader } from './shaders';
-import { cameraAt, uniformsAt, END } from './timeline';
+import { cameraAt, uniformsAt, bloomSince, END } from './timeline';
 import { READ_LANGS } from './phrases';
 
 /**
@@ -28,20 +29,9 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
   const rose = buildRose(phrases.length, atlas.rects);
 
   const quad = new THREE.PlaneGeometry(1, 1);
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.index = quad.index;
-  geo.setAttribute('position', quad.attributes.position);
-  geo.setAttribute('uv', quad.attributes.uv);
-  for (const [name, { array, size }] of Object.entries(rose.attributes)) {
-    geo.setAttribute(name, new THREE.InstancedBufferAttribute(array, size));
-  }
-  geo.instanceCount = rose.count;
 
   const uniforms = {
     uTime: { value: 0 },
-    uGather: { value: 0 },
-    uStem: { value: 0 },
-    uOpen: { value: 0 },
     uPulse: { value: 0 },
     uHighlight: { value: -1 },
     uHighlightAmt: { value: 0 },
@@ -49,38 +39,81 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
     uAtlas: { value: atlas.texture },
     uAtlasSize: { value: new THREE.Vector2(ATLAS_W, ATLAS_H) },
   };
-  const material = new THREE.ShaderMaterial({
-    vertexShader,
-    fragmentShader,
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.frustumCulled = false;
-  scene.add(mesh);
+  const trash = [quad];
 
-  const surfGeo = new THREE.BufferGeometry();
-  surfGeo.setIndex(rose.surface.index);
-  surfGeo.setAttribute('position', new THREE.Float32BufferAttribute(rose.surface.p1, 3));
-  surfGeo.setAttribute('aP0', new THREE.Float32BufferAttribute(rose.surface.p0, 3));
-  surfGeo.setAttribute('aP1', surfGeo.attributes.position);
-  surfGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(rose.surface.color, 3));
-  surfGeo.setAttribute('aInfo', new THREE.Float32BufferAttribute(rose.surface.info, 3));
-  surfGeo.setAttribute('aKind', new THREE.Float32BufferAttribute(rose.surface.kind, 2));
-  const surfMat = new THREE.ShaderMaterial({
-    vertexShader: petalVertexShader,
-    fragmentShader: petalFragmentShader,
-    uniforms, // shared with the words
-    side: THREE.DoubleSide,
-    polygonOffset: true, // sit just behind the words
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-  });
-  const surface = new THREE.Mesh(surfGeo, surfMat);
-  surface.frustumCulled = false;
-  scene.add(surface);
+  /** Uploads one built shape (words + solid surface) so several objects can share it. */
+  function upload(shape) {
+    const words = new THREE.InstancedBufferGeometry();
+    words.index = quad.index;
+    words.setAttribute('position', quad.attributes.position);
+    words.setAttribute('uv', quad.attributes.uv);
+    for (const [name, { array, size }] of Object.entries(shape.attributes)) {
+      words.setAttribute(name, new THREE.InstancedBufferAttribute(array, size));
+    }
+    words.instanceCount = shape.count;
+    const solid = new THREE.BufferGeometry();
+    const s = shape.surface;
+    const attr = (array, size) => new THREE.Float32BufferAttribute(array, size);
+    solid.setIndex(s.index);
+    solid.setAttribute('position', attr(s.p1, 3));
+    solid.setAttribute('aP0', attr(s.p0, 3));
+    solid.setAttribute('aP1', solid.attributes.position);
+    solid.setAttribute('aColor', attr(s.color, 3));
+    solid.setAttribute('aInfo', attr(s.info, 3));
+    solid.setAttribute('aKind', attr(s.kind, 2));
+    trash.push(words, solid);
+    return { words, solid };
+  }
+
+  /** Adds an uploaded shape to the scene with its own growth; everything else is shared. */
+  function plant({ words, solid }, matrix, calm = 1) {
+    const own = { uGather: { value: 0 }, uStem: { value: 0 }, uOpen: { value: 0 }, uCalm: { value: calm } };
+    const shared = { ...uniforms, ...own };
+    const wordMat = new THREE.ShaderMaterial({
+      vertexShader, fragmentShader, uniforms: shared,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const solidMat = new THREE.ShaderMaterial({
+      vertexShader: petalVertexShader, fragmentShader: petalFragmentShader, uniforms: shared,
+      side: THREE.DoubleSide,
+      polygonOffset: true, // sit just behind the words
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    trash.push(wordMat, solidMat);
+    const group = new THREE.Group();
+    for (const mesh of [new THREE.Mesh(words, wordMat), new THREE.Mesh(solid, solidMat)]) {
+      mesh.frustumCulled = false;
+      group.add(mesh);
+    }
+    if (matrix) group.applyMatrix4(matrix);
+    scene.add(group);
+    return {
+      set(gather, stem, open) {
+        own.uGather.value = gather;
+        own.uStem.value = stem;
+        own.uOpen.value = open;
+        group.visible = gather > 0 || stem > 0;
+      },
+    };
+  }
+
+  const hero = plant(upload(rose), null, 0);
+  // Two different roses, turned every which way, are enough for a varied bouquet. They are
+  // seen from further off, so larger words and a coarser surface look the same and draw faster.
+  const variants = [23, 31].map((seed) => buildRose(phrases.length, atlas.rects, {
+    seed, leaves: BOUQUET_LEAVES, textScale: 1.45, detail: 0.55,
+  }));
+  const variantGeo = variants.map(upload);
+  const extras = rosePlacements().map((place, i) => ({
+    ...place,
+    count: variants[i % 2].count,
+    plant: plant(variantGeo[i % 2], placementMatrix(place)),
+  }));
+  const wrapShape = buildWrap(phrases.length, atlas.rects);
+  const ribbonShape = buildRibbon(phrases.length, atlas.rects);
+  const wrap = plant(upload(wrapShape));
+  const ribbon = plant(upload(ribbonShape));
 
   const composer = new EffectComposer(renderer);
   composer.renderTarget1.samples = 4; // smooth petal edges
@@ -95,7 +128,7 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
   controls.enableDamping = true;
   controls.enablePan = false;
   controls.minDistance = 1.2;
-  controls.maxDistance = 14;
+  controls.maxDistance = 30;
   controls.autoRotateSpeed = 0.5;
 
   const readPhraseIdx = READ_LANGS.map((l) => phrases.findIndex((p) => p.lang === l));
@@ -124,16 +157,21 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
 
   function applyTimeline() {
     const u = uniformsAt(t, readPhraseIdx);
-    uniforms.uGather.value = u.gather;
-    uniforms.uStem.value = u.stem;
-    uniforms.uOpen.value = u.open;
+    hero.set(u.gather, u.stem, u.open);
+    const b = u.bouquet;
+    for (const e of extras) {
+      const { grow, beat } = b.rings[e.ring];
+      e.plant.set(grow, grow, e.open * bloomSince(t - beat - e.lag));
+    }
+    wrap.set(0, b.wrap, 0);
+    ribbon.set(0, b.ribbon, 0);
     uniforms.uPulse.value = u.pulse;
     uniforms.uHighlight.value = u.highlight;
     uniforms.uHighlightAmt.value = u.highlightAmt;
     if (!free) {
       cameraAt(t, camPos, camTgt);
       // narrow (portrait) screens: pull back so the rose still fits
-      const fit = Math.max(1, 0.7 / camera.aspect);
+      const fit = Math.max(1, (0.7 + 0.25 * u.bouquet.amount) / camera.aspect);
       camPos.sub(camTgt).multiplyScalar(fit).add(camTgt);
       camera.position.copy(camPos);
       camera.lookAt(camTgt);
@@ -167,7 +205,16 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
   raf = requestAnimationFrame(frame);
 
   return {
-    counts: { count: rose.count, petalCount: rose.petalCount, stemCount: rose.stemCount },
+    counts: {
+      rose: rose.count,
+      petalCount: rose.petalCount,
+      stemCount: rose.stemCount,
+      extras: extras.length,
+      rings: [0, 1].map((r) => extras.filter((e) => e.ring === r).reduce((n, e) => n + e.count, 0)),
+      wrap: wrapShape.count,
+      ribbon: ribbonShape.count,
+      count: rose.count + extras.reduce((n, e) => n + e.count, 0) + wrapShape.count + ribbonShape.count,
+    },
     play() {
       playing = !frozen;
     },
@@ -182,11 +229,7 @@ export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0,
       cancelAnimationFrame(raf);
       ro.disconnect();
       controls.dispose();
-      geo.dispose();
-      quad.dispose();
-      material.dispose();
-      surfGeo.dispose();
-      surfMat.dispose();
+      trash.forEach((x) => x.dispose());
       atlas.texture.dispose();
       composer.dispose();
       renderer.dispose();

@@ -2,7 +2,7 @@
 
 A blush pink rose (dark pink rims fading to white, then light yellow) woven from over 9,000 "I love you" phrases in 142 languages. Built with React and three.js.
 
-The rose grows in five chapters (bud, stem, bloom, read and love). The words drift in and weave the bud, stem and leaves. The petals then open, and the camera stops to read a few languages. The last chapter ends on the full rose and a quote.
+The rose grows in six chapters (bud, stem, bloom, read, love and bouquet). The words drift in and weave the bud, stem and leaves. The petals then open, and the camera stops to read a few languages. The love chapter shows the full rose and a quote. Then 16 more roses weave in and open on the next "love me"s, and paper and a ribbon wrap them into a bouquet of over 97,000 phrases.
 
 ## Run it
 
@@ -19,6 +19,7 @@ Sound is on from the start (the speaker button mutes it). Browsers that block au
 
 - `src/rose/phrases.js`: the languages and phrases
 - `src/rose/geometry.js`: the rose shape and colours
+- `src/rose/bouquet.js`: where the other roses stand, plus the paper and ribbon
 - `src/rose/timeline.js`: chapter timing and camera path
 - `src/App.jsx`: page layout and UI
 

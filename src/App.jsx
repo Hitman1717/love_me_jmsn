@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PHRASES } from './rose/phrases';
 import { createEngine } from './rose/engine';
-import { PHASES, END, QUOTE_AT, phaseAt, readAt, buildScript, uniformsAt } from './rose/timeline';
+import { PHASES, END, quoteAt, phaseAt, readAt, buildScript, uniformsAt } from './rose/timeline';
 import { createSoundtrack } from './song';
 
 const fmt = (n) => n.toLocaleString('en-US');
@@ -84,7 +84,13 @@ export default function App() {
 
   // counters
   const u = uniformsAt(t, []);
-  const woven = counts ? Math.round(counts.petalCount * u.gather + counts.stemCount * u.stem) : 0;
+  const b = u.bouquet;
+  const woven = counts
+    ? Math.round(
+        counts.petalCount * u.gather + counts.stemCount * u.stem +
+        counts.rings[0] * b.rings[0].grow + counts.rings[1] * b.rings[1].grow +
+        counts.wrap * b.wrap + counts.ribbon * b.ribbon)
+    : 0;
   const langsShown = Math.min(PHRASES.length, script.filter((l) => l.kind === 'add' && l.t <= t).length);
   const total = counts?.count ?? 0;
 
@@ -122,7 +128,7 @@ export default function App() {
           </div>
         )}
 
-        <p className={t >= QUOTE_AT ? 'quote show' : 'quote'}>
+        <p className={`quote${quoteAt(t) ? ' show' : ''}${phase === 'bouquet' ? ' top' : ''}`}>
           Love has no language,
           <br />
           yet every language knows how to say it.
@@ -163,7 +169,7 @@ export default function App() {
         <h1>
           {fmt(total)} ways to say <em>“i love you”</em>
         </h1>
-        <p className="sub">one blush rose · {PHRASES.length} languages · pure code</p>
+        <p className="sub">one blush rose, then a bouquet · {PHRASES.length} languages · pure code</p>
 
         <div className="term">
           <div className="term-head">
@@ -202,7 +208,7 @@ export default function App() {
             {source === 'song' ? '♪ now playing · Love Me — JMSN' : '♪ soft pad · add public/music/love-me.mp3 for the song'}
           </p>
         )}
-        <p className="hint">{t >= END ? 'drag to turn the rose · scroll to zoom' : 'tap a chapter to jump'}</p>
+        <p className="hint">{t >= END ? 'drag to turn the bouquet · scroll to zoom' : 'tap a chapter to jump'}</p>
         <p className="links">
           <a href="https://github.com/Hitman1717" target="_blank" rel="noreferrer">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" /></svg>

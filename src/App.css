@@ -105,6 +105,7 @@ body {
   transition: opacity 1.6s ease, transform 1.6s ease; pointer-events: none;
   text-shadow: 0 2px 20px rgba(0, 0, 0, 0.9);
 }
+.quote.top { top: 34px; bottom: auto; }
 .quote.show { opacity: 1; transform: none; }
 
 /* ---------- side ---------- */

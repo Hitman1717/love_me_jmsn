@@ -7,17 +7,21 @@ export const PHASES = [
   { id: 'bloom', start: 11 },
   { id: 'read', start: 20 },
   { id: 'love', start: 30 },
+  { id: 'bouquet', start: 34.8 },
 ];
-export const END = 36;
+export const END = 51;
 export const READ_START = 20;
 export const READ_STEP = 2;
-export const QUOTE_AT = 31;
+// the quote closes the single rose, then returns under the finished bouquet
+export const quoteAt = (t) => (t >= 31 && t < 34.6) || t >= 46.78;
 
 /* ---------- music sync ---------- */
 
 // Seconds into public/music/love-me.mp3 where "LOVE (me)" is sung, measured from
 // the audio. The first is the chorus landing: "I want you to LOVE ME".
-const LOVE_ME_IN_SONG = [108.11, 111.06, 114.04, 117.04, 120.04, 122.98, 125.97, 128.97, 131.98];
+const LOVE_ME_IN_SONG = [108.11, 111.06, 114.04, 117.04, 120.04, 122.98, 125.97, 128.97, 131.98,
+  134.95, 137.97, 140.9, 143.89,
+];
 const BLOOM_AT = 11;
 /** Song position that plays at timeline 0, so the first "love me" lands on the bloom. */
 export const SONG_OFFSET = LOVE_ME_IN_SONG[0] - BLOOM_AT;
@@ -47,6 +51,27 @@ function pulseAt(t) {
   return pulse;
 }
 
+/* ---------- bouquet ---------- */
+
+const [RING1_BEAT, RING2_BEAT, TIE_BEAT] = LOVE_BEATS.slice(9);
+
+/** Bouquet progress: each ring weaves in as buds, then opens on its "love me". */
+function bouquetAt(t) {
+  const part = (from, to) => clamp01((t - from) / (to - from));
+  return {
+    rings: [
+      { grow: part(34.9, RING1_BEAT - 0.1), beat: RING1_BEAT },
+      { grow: part(37.3, RING2_BEAT - 0.1), beat: RING2_BEAT },
+    ],
+    wrap: part(40.2, TIE_BEAT - 0.2),
+    ribbon: part(42.2, TIE_BEAT + 0.5),
+    amount: part(34.6, 38),
+  };
+}
+
+/** How open a bouquet rose is: same quick attack as the first one, t seconds after its beat. */
+export const bloomSince = (t) => 1 - Math.pow(1 - clamp01(t / OPEN_TIME), 3);
+
 export function phaseAt(t) {
   let cur = PHASES[0];
   for (const p of PHASES) if (t >= p.start) cur = p;
@@ -59,6 +84,7 @@ export function uniformsAt(t, readPhraseIdx) {
   const stem = clamp01((t - 6) / 4.6);
   const open = openAt(t);
   const pulse = pulseAt(t);
+  const bouquet = bouquetAt(t);
   let highlight = -1;
   let highlightAmt = 0;
   const r = readAt(t);
@@ -66,7 +92,7 @@ export function uniformsAt(t, readPhraseIdx) {
     highlight = readPhraseIdx[r.slot];
     highlightAmt = clamp01(r.local / 0.35) * (1 - clamp01((r.local - 1.6) / 0.4));
   }
-  return { gather, stem, open, pulse, highlight, highlightAmt };
+  return { gather, stem, open, pulse, highlight, highlightAmt, bouquet };
 }
 
 /** Which language is being "read" at time t (index into READ_LANGS + local time). */
@@ -96,7 +122,12 @@ for (let i = 0; i < READ_LANGS.length; i++) {
   keys.push({ t: t0 + 1.7, p: V(Math.sin(phi + 0.2) * 2.2, 2.75, Math.cos(phi + 0.2) * 2.2), q: V(Math.sin(phi) * 0.3, 1.85, Math.cos(phi) * 0.3) });
 }
 keys.push({ t: 30, p: V(0, 4.0, 5.2), q: V(0, 0.95, 0) });
-keys.push({ t: END, p: V(1.2, 3.7, 4.9), q: V(0, 0.85, 0) });
+keys.push({ t: 34.6, p: V(1.2, 3.7, 4.9), q: V(0, 0.85, 0) });
+// pull back as the other roses arrive, then circle to the front for the ribbon
+keys.push({ t: 38, p: V(2.6, 4.6, 8.4), q: V(0, 0.1, 0) });
+keys.push({ t: 41, p: V(-2.4, 4.8, 9.4), q: V(0, -0.2, 0) });
+keys.push({ t: 44, p: V(-1.4, 2.8, 10.8), q: V(0, -0.35, 0) });
+keys.push({ t: END, p: V(0.6, 3.2, 11.0), q: V(0, -0.3, 0) });
 
 const posCurve = new THREE.CatmullRomCurve3(keys.map((k) => k.p), false, 'centripetal');
 const tgtCurve = new THREE.CatmullRomCurve3(keys.map((k) => k.q), false, 'centripetal');
@@ -136,7 +167,13 @@ export function buildScript(phrases, counts) {
     const p = phrases.find((x) => x.lang === lang);
     lines.push({ t: READ_START + i * READ_STEP, kind: 'phase', tag: 'read', a: `${lang.toLowerCase()} →`, b: p.text, rtl: p.rtl });
   });
-  lines.push({ t: 30.1, kind: 'ok', a: `✓ ${fmt(counts.count)} phrases · ${phrases.length} languages · 1 blush rose` });
+  lines.push({ t: 30.1, kind: 'ok', a: `✓ ${fmt(counts.rose)} phrases · ${phrases.length} languages · 1 blush rose` });
   lines.push({ t: 31.6, kind: 'phase', tag: 'love', a: 'no translation needed' });
+  lines.push({ t: 34.9, kind: 'phase', tag: 'bouquet', a: `one is never enough · +${counts.extras} roses` });
+  lines.push({ t: RING1_BEAT, kind: 'note', a: '· love me · first ring opens' });
+  lines.push({ t: RING2_BEAT, kind: 'note', a: '· love me · second ring opens' });
+  lines.push({ t: 41.2, kind: 'note', a: '· wrapping in paper' });
+  lines.push({ t: TIE_BEAT, kind: 'note', a: '· love me · ribbon tied' });
+  lines.push({ t: 46.8, kind: 'ok', a: `✓ ${fmt(counts.count)} phrases · ${counts.extras + 1} roses · for you` });
   return lines.sort((x, y) => x.t - y.t);
 }
