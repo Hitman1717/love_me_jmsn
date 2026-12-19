@@ -68,7 +68,7 @@ void main() {
   float vis = mix(max(floater * appear, smoothstep(0.05, 0.6, p)), smoothstep(0.72, 0.97, p), uCalm);
   vec2 px = (aRect.zw - aRect.xy) * uAtlasSize;
   float aspect = px.x / px.y;
-  float size = aMeta.z * mix(1.6, 1.0, p) * (1.0 + hl * 0.9);
+  float size = aMeta.z * mix(1.6, 1.0, p) * (1.0 + hl * 0.15);
 
   // aX0/aX1 carry a width scale in their length (words are narrower on the closed bud)
   float squeeze = mix(1.0, mix(length(aX0), length(aX1), uOpen), p);
@@ -77,7 +77,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
 
   vUv = mix(aRect.xy, aRect.zw, uv);
-  vec3 col = mix(aColor, vec3(1.0, 0.96, 0.97) * 1.7, hl);
+  vec3 col = mix(aColor, vec3(1.0, 0.86, 0.6) * 0.85, hl);
   float dim = 1.0 - 0.72 * uHighlightAmt * (1.0 - isHl);
   vColor = col * dim * mix(1.2, 1.0, aMeta.w) * (1.0 + 0.35 * uPulse * (1.0 - aMeta.w));
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ATLAS_W, ATLAS_H } from './atlas';
+import { FAVOURITES, FAVOURITE_SHARE } from './phrases';
 
 export const HEAD_Y = 1.5;
 const STEM_BOTTOM = -3.4;
@@ -138,6 +139,15 @@ function petalFrame(pt, st, u, v, side) {
   return { p, x, y, n, perU, rad: Math.hypot(p.x, p.z) };
 }
 
+const pickPhrase = (phraseCount, rng) =>
+  rng() < FAVOURITE_SHARE
+    ? FAVOURITES[Math.floor(rng() * FAVOURITES.length)]
+    : Math.floor(rng() * phraseCount);
+
+// Favourite languages are lit in warm gold so they stand out from their petal.
+const GOLD = new THREE.Color('#ffd873');
+const favourite = new Set(FAVOURITES);
+
 export const aspects = (rects) => (i) =>
   ((rects[i * 4 + 2] - rects[i * 4]) * ATLAS_W) / ((rects[i * 4 + 3] - rects[i * 4 + 1]) * ATLAS_H);
 
@@ -160,7 +170,7 @@ function layoutPetalWords(petals, phraseCount, rects, rng, textScale) {
           // long phrases may shrink a little, so every language gets onto the petals
           let phrase = 0, aspect = 1e9;
           for (let k = 0; k < 8; k++) {
-            const c = Math.floor(rng() * phraseCount);
+            const c = pickPhrase(phraseCount, rng);
             const a = Math.abs(aspectOf(c));
             if (a < aspect || k === 0) { phrase = c; aspect = a; }
             if (a * TEXT * 0.7 <= maxW) break;
@@ -271,7 +281,7 @@ export function setLine(words, {
     const room = length - pos;
     let phrase = 0, aspect = 1e9;
     for (let k = 0; k < 14; k++) {
-      const c = Math.floor(rng() * phraseCount);
+      const c = pickPhrase(phraseCount, rng);
       const a = Math.abs(aspectOf(c));
       if (a < aspect) { phrase = c; aspect = a; }
       if (a * size * 0.8 <= Math.min(room, maxWidth)) break;
@@ -444,6 +454,7 @@ export function packWords(words, rects, rng) {
     w.x1.toArray(A.aX1.array, i * 3);
     w.y0.toArray(A.aY0.array, i * 3);
     w.y1.toArray(A.aY1.array, i * 3);
+    if (favourite.has(w.phrase)) w.color.lerp(GOLD, 0.65).multiplyScalar(1.25);
     w.color.toArray(A.aColor.array, i * 3);
     A.aMeta.array.set([w.phrase, w.delay, w.size, w.isStem ? 1 : 0], i * 4);
     A.aRect.array.set(rects.subarray(w.phrase * 4, w.phrase * 4 + 4), i * 4);
