@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ATLAS_W, ATLAS_H } from './atlas';
 
 export const HEAD_Y = 1.5;
 const STEM_BOTTOM = -3.4;
@@ -18,11 +19,24 @@ function mulberry32(seed) {
   };
 }
 
-// Blush pink: deep rose at the heart, soft blush body, almost-white edges.
-const PETAL_STOPS = ['#9e3f56', '#c97287', '#e3a0ae', '#f0bcc6', '#f6cfd6', '#fadde2'].map(
-  (h) => new THREE.Color(h)
-);
-const GREEN_STOPS = ['#2d6a52', '#55a883', '#8fd6b0', '#c8f1da'].map((h) => new THREE.Color(h));
+// Blush rose: light yellow at the base, white body, dark pink rim. [position, colour]
+const PETAL_STOPS = [
+  [0, '#efd778'],
+  [0.22, '#f8eab0'],
+  [0.45, '#fff8ee'],
+  [0.66, '#fde3e8'],
+  [0.82, '#fb8ab2'],
+  [1, '#ee2a78'],
+].map(([at, h]) => ({ at, color: new THREE.Color(h) }));
+
+function petalColor(x, out) {
+  const t = clamp01(x);
+  let i = 0;
+  while (i < PETAL_STOPS.length - 2 && t > PETAL_STOPS[i + 1].at) i++;
+  const a = PETAL_STOPS[i], b = PETAL_STOPS[i + 1];
+  return out.copy(a.color).lerp(b.color, (t - a.at) / (b.at - a.at));
+}
+const GREEN_STOPS = ['#1d5a3a', '#3c9160', '#74c48a', '#c3edc6'].map((h) => new THREE.Color(h));
 
 function ramp(stops, t, out) {
   const x = clamp01(t) * (stops.length - 1);
@@ -38,33 +52,38 @@ export function stemPoint(y, out = new THREE.Vector3()) {
 
 /* ---------- petals ---------- */
 
-const LAYERS = [3, 4, 5, 5, 6, 7, 8];
+// Few, large petals so each one reads on its own: a wrapped heart, then open cups.
+const LAYERS = [2, 3, 3, 4, 5, 5];
 
 function makePetals(rng) {
   const petals = [];
   LAYERS.forEach((n, k) => {
     const f = k / (LAYERS.length - 1);
     for (let j = 0; j < n; j++) {
-      const theta = k * 0.93 + (j * TAU) / n + (rng() - 0.5) * 0.25;
       petals.push({
-        theta,
+        theta: k * 0.93 + (j * TAU) / n + (rng() - 0.5) * 0.2,
         f,
-        y0: HEAD_Y - 0.07 * f,
+        y0: HEAD_Y - 0.1 * f,
+        // a0: lean at the base, a1: lean of the wall, flare: how far the lip rolls out
         bud: {
-          L: lerp(0.6, 0.95, f),
-          tilt: lerp(0.12, 0.5, f),
-          curl: lerp(-0.4, -1.15, f),
-          r0: lerp(0.015, 0.05, f),
-          hw: (Math.PI / n) * 1.45,
+          L: lerp(0.72, 0.92, f),
+          a0: lerp(0.3, 1.25, f),
+          a1: lerp(-0.02, -0.08, f),
+          flare: 0,
+          r0: lerp(0.02, 0.05, f),
+          hw: Math.min(2.6, (Math.PI / n) * 1.5),
           edge: 0,
+          lap: 0.012,
         },
         open: {
-          L: lerp(0.9, 1.0, f) * (0.92 + rng() * 0.16),
-          tilt: lerp(0.1, 0.7, Math.pow(f, 1.4)),
-          curl: lerp(0.25, 1.0, Math.pow(f, 1.6)),
-          r0: lerp(0.03, 0.17, f),
-          hw: (Math.PI / n) * 1.3,
-          edge: lerp(0.04, 0.28, f),
+          L: lerp(0.8, 1.12, f) * (0.95 + rng() * 0.1),
+          a0: lerp(0.5, 1.5, f),
+          a1: lerp(0.0, 0.5, Math.pow(f, 1.3)),
+          flare: lerp(0.1, 1.7, Math.pow(f, 1.5)),
+          r0: lerp(0.03, 0.08, f),
+          hw: Math.min(2.4, (Math.PI / n) * 1.32),
+          edge: lerp(0.0, 0.1, f),
+          lap: lerp(0.02, 0.05, f),
         },
       });
     }
@@ -74,40 +93,327 @@ function makePetals(rng) {
 
 // Point on a petal surface. u in [-1,1] across, v in [0,1] base to tip.
 function petalPoint(pt, st, u, v, out) {
-  const steps = 12;
-  const ds = v / steps;
+  const au = Math.abs(u);
+  const reach = v * (1 - 0.24 * Math.pow(au, 2.6)); // rounded top
+  const steps = 14;
+  const ds = reach / steps;
   let rad = st.r0;
   let y = pt.y0;
   for (let i = 0; i < steps; i++) {
     const s = (i + 0.5) * ds;
-    const a = st.tilt + st.curl * s * s;
+    const a = st.a1 + (st.a0 - st.a1) * Math.exp(-5 * s) + st.flare * Math.pow(s, 5);
     rad += st.L * Math.sin(a) * ds;
     y += st.L * Math.cos(a) * ds;
   }
-  const w = 0.42 + 0.58 * Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.78));
+  const w = 0.5 + 0.5 * Math.sin(Math.PI * Math.min(0.5, 0.1 + v * 0.6));
   const ang = pt.theta + u * st.hw * w;
-  const e = st.edge * u * u * v * v * st.L; // edges roll back
-  rad += e;
-  y -= e * 0.4;
-  rad = Math.max(rad, 0.004);
-  return out.set(rad * Math.cos(ang), y, rad * Math.sin(ang));
+  const e = st.edge * u * u * v * v;
+  // one side tucks under its neighbour, the other lies over it
+  rad = Math.max(rad + e + st.lap * u * Math.min(1, v * 3), 0.004);
+  return out.set(rad * Math.cos(ang), y - e * 0.4, rad * Math.sin(ang));
+}
+
+const rimAt = (u, v) => Math.max(v, Math.pow(Math.abs(u), 7) * (0.35 + 0.65 * v));
+
+// Pink follows the rim: the tip, plus a thin line down both side edges.
+function petalTone(pt, u, v, jitter, out) {
+  const rim = rimAt(u, v);
+  petalColor(rim + jitter, out);
+  return out.multiplyScalar(lerp(0.8, 1, rim * rim) * lerp(0.75, 1, Math.max(pt.f, v)));
+}
+
+// Position and tangent frame on one face of a petal. side: 1 outer face, -1 inner.
+// The frame is oriented so text reads left to right from that side.
+function petalFrame(pt, st, u, v, side) {
+  const eps = 0.01;
+  const p = petalPoint(pt, st, u, v, new THREE.Vector3());
+  const du = petalPoint(pt, st, u + eps, v, new THREE.Vector3())
+    .sub(petalPoint(pt, st, u - eps, v, new THREE.Vector3()));
+  const perU = du.length() / (2 * eps);
+  const dv = petalPoint(pt, st, u, v + eps, new THREE.Vector3())
+    .sub(petalPoint(pt, st, u, v - eps, new THREE.Vector3()));
+  const x = du.normalize().multiplyScalar(-side);
+  const y = dv.addScaledVector(x, -dv.dot(x)).normalize();
+  const n = new THREE.Vector3().crossVectors(x, y);
+  return { p, x, y, n, perU, rad: Math.hypot(p.x, p.z) };
+}
+
+const aspects = (rects) => (i) =>
+  ((rects[i * 4 + 2] - rects[i * 4]) * ATLAS_W) / ((rects[i * 4 + 3] - rects[i * 4 + 1]) * ATLAS_H);
+
+/** Sets words in tidy rows across both faces of every petal, like lines on a page. */
+function layoutPetalWords(petals, phraseCount, rects, rng) {
+  const ROW = 0.0245; // line spacing
+  const TEXT = ROW * 1.28; // atlas cells have padding, so lines may overlap a little
+  const words = [];
+  const aspectOf = aspects(rects);
+  for (const pt of petals) {
+    for (const side of [1, -1]) {
+      const rows = Math.floor((0.9 * pt.open.L) / ROW);
+      for (let r = 0; r < rows; r++) {
+        const v = 0.06 + (0.9 * (r + 0.5)) / rows;
+        let u = -0.95 + rng() * 0.03;
+        while (u < 0.93) {
+          const here = petalFrame(pt, pt.open, u, v, side);
+          const room = (0.95 - u) * here.perU;
+          const maxW = Math.min(0.26, 0.95 * here.rad, room);
+          // long phrases may shrink a little, so every language gets onto the petals
+          let phrase = 0, aspect = 1e9;
+          for (let k = 0; k < 8; k++) {
+            const c = Math.floor(rng() * phraseCount);
+            const a = Math.abs(aspectOf(c));
+            if (a < aspect || k === 0) { phrase = c; aspect = a; }
+            if (a * TEXT * 0.7 <= maxW) break;
+          }
+          const size = Math.min(TEXT, maxW / aspect);
+          const width = size * aspect;
+          const uc = u + width / 2 / here.perU;
+          u += (width + 0.002) / here.perU;
+          if (size < TEXT * 0.45) { u += 0.01; continue; }
+          const o = petalFrame(pt, pt.open, uc, v, side);
+          const b = petalFrame(pt, pt.bud, uc, v, side);
+          const squeeze = Math.min(1, Math.max(0.15, b.perU / o.perU));
+          // lift flat words clear of the curved surface beneath them
+          const lift = (w, rad) => 0.004 + Math.min(0.02, (w * w) / (8 * Math.max(rad, 0.02)));
+          o.p.addScaledVector(o.n, lift(width, o.rad));
+          b.p.addScaledVector(b.n, Math.min(0.008, lift(width * squeeze, b.rad)));
+          words.push({
+            phrase,
+            p0: b.p, p1: o.p,
+            x0: b.x.multiplyScalar(squeeze), x1: o.x, // length of x = width scale
+            y0: b.y, y1: o.y,
+            color: petalTone(pt, uc, v, (rng() - 0.5) * 0.06, new THREE.Color()),
+            delay: 0.7 * clamp01(0.55 * pt.f + 0.45 * rng()),
+            size,
+            isStem: false,
+          });
+        }
+      }
+    }
+  }
+  return words;
+}
+
+/* ---------- stem, sepals and leaves ---------- */
+
+const STEM_TOP = HEAD_Y - 0.08;
+const stemH = (y) => (y - STEM_BOTTOM) / (STEM_TOP - STEM_BOTTOM);
+
+// The stem swells into a small cup (the calyx) right under the petals.
+function stemSurface(phi, y, out = new THREE.Vector3()) {
+  const swell = clamp01((y - (STEM_TOP - 0.2)) / 0.2);
+  const rad = 0.06 - 0.012 * stemH(y) + 0.075 * Math.sin(swell * Math.PI * 0.5) ** 2;
+  stemPoint(y, out);
+  out.x += Math.cos(phi) * rad;
+  out.z += Math.sin(phi) * rad;
+  return out;
+}
+const stemDelay = (y) => 0.42 * clamp01(stemH(y));
+
+const SEPALS = 5;
+// Sepals hug the bud, then curl outward and down as it blooms. q in [-1,1], s in [0,1].
+function sepalPoint(k, q, s, open, out = new THREE.Vector3()) {
+  const a = (k * TAU) / SEPALS + 0.3;
+  const c = Math.cos(a), n = Math.sin(a);
+  const half = 0.085 * Math.pow(1 - s, 0.7) * (0.65 + 1.4 * s * (1 - s));
+  const r = open ? 0.09 + 0.56 * s : 0.1 + 0.18 * Math.sin(Math.PI * 0.6 * s);
+  const y = HEAD_Y - 0.13 + (open ? 0.1 * s - 0.46 * s * s : 0.52 * s);
+  const cup = (open ? 0.3 : -0.35) * half * q * q;
+  return out.set(c * r - n * q * half + c * cup, y + (open ? cup : 0), n * r + c * q * half + n * cup);
+}
+const sepalDelay = (s) => 0.5 + 0.18 * s;
+
+const LEAVES = [
+  { y: -0.35, dir: [1, 0.5, 0.3], len: 1.2 },
+  { y: -1.45, dir: [-1, 0.45, 0.25], len: 1.35 },
+  { y: 0.4, dir: [-0.85, 0.6, 0.3], len: 0.82 },
+].map((l) => {
+  const d = new THREE.Vector3(...l.dir).normalize();
+  // face up, rolled a little towards the viewer so the blade shows
+  const n = new THREE.Vector3(0, 1, 0.6);
+  n.addScaledVector(d, -n.dot(d)).normalize();
+  return { ...l, d, n, side: new THREE.Vector3().crossVectors(d, n), base: stemPoint(l.y) };
+});
+const STALK = 0.1; // share of the leaf's length that is bare stalk
+const TEETH = 20;
+const VEINS = 10; // keep STALK and VEINS in step with shaders.js
+
+// Point on a leaf. Lines of constant s run from the midrib to the edge, like veins.
+function leafPoint(leaf, q, s, out = new THREE.Vector3()) {
+  const b = clamp01((s - STALK) / (1 - STALK));
+  const tooth = 1 - 0.1 * (1 - ((b * TEETH) % 1)) * Math.abs(q) ** 6;
+  const half = leaf.len * (0.008 + 0.8 * Math.pow(b, 0.6) * Math.pow(1 - b, 0.9));
+  const aq = Math.abs(q);
+  return out.copy(leaf.base)
+    .addScaledVector(leaf.d, leaf.len * s + 0.5 * half * aq * Math.min(1, (1 - b) * 4))
+    .addScaledVector(leaf.side, q * half * tooth)
+    .addScaledVector(leaf.n,
+      half * (0.3 * Math.pow(aq, 1.4) + 0.05 * Math.sin(b * 22) * q * q) + leaf.len * 0.07 * Math.sin(Math.PI * s))
+    .setY(out.y - 0.24 * leaf.len * s * s);
+}
+const leafDelay = (leaf, s) => 0.7 * clamp01(0.35 * stemH(leaf.y) + 0.1 + 0.45 * s);
+
+/**
+ * Sets phrases end to end along a line. at(t, open) gives { p, x, n }: position, reading
+ * direction and the face the text sits on.
+ */
+function setLine(words, { at, length, size, tone, delay, morph = false, phraseCount, aspectOf, rng }) {
+  let pos = rng() * 0.02;
+  while (pos < length - size) {
+    const room = length - pos;
+    let phrase = 0, aspect = 1e9;
+    for (let k = 0; k < 14; k++) {
+      const c = Math.floor(rng() * phraseCount);
+      const a = Math.abs(aspectOf(c));
+      if (a < aspect) { phrase = c; aspect = a; }
+      if (a * size * 0.8 <= Math.min(room, 0.26)) break;
+    }
+    const sz = Math.min(size, Math.min(room, 0.26) / aspect);
+    if (sz < size * 0.5) break;
+    const t = (pos + (sz * aspect) / 2) / length;
+    pos += sz * aspect + 0.003;
+    const place = (open) => {
+      const { p, x, n } = at(t, open);
+      return { p: p.addScaledVector(n, 0.007), x, y: new THREE.Vector3().crossVectors(n, x).normalize() };
+    };
+    const a = place(0), b = morph ? place(1) : a;
+    words.push({
+      phrase, p0: a.p, p1: b.p, x0: a.x, x1: b.x, y0: a.y, y1: b.y,
+      color: ramp(GREEN_STOPS, tone(t) + (rng() - 0.5) * 0.12, new THREE.Color()),
+      delay: Math.min(0.7, delay(t) + rng() * 0.05),
+      size: sz,
+      isStem: true,
+    });
+  }
+}
+
+function layoutGreenWords(phraseCount, rects, rng) {
+  const words = [];
+  const common = { phraseCount, aspectOf: aspects(rects), rng };
+  const V3 = () => new THREE.Vector3();
+
+  // stem: columns of text climbing towards the flower
+  const cols = 13;
+  for (let i = 0; i < cols; i++) {
+    const phi = (i * TAU) / cols;
+    const n = new THREE.Vector3(Math.cos(phi), 0, Math.sin(phi));
+    const yAt = (t) => lerp(STEM_BOTTOM, STEM_TOP - 0.02, t);
+    setLine(words, {
+      ...common, length: STEM_TOP - STEM_BOTTOM, size: 0.031,
+      at: (t) => {
+        const p = stemSurface(phi, yAt(t));
+        const x = stemSurface(phi, yAt(t) + 0.01).sub(p).normalize();
+        return { p, x, n: n.clone().addScaledVector(x, -n.dot(x)).normalize() };
+      },
+      tone: () => 0.45,
+      delay: (t) => stemDelay(yAt(t)),
+    });
+  }
+
+  for (const side of [1, -1]) {
+    for (let k = 0; k < SEPALS; k++) {
+      for (const q of [-0.6, 0, 0.6]) {
+        const sAt = (t) => lerp(0.02, q ? 0.72 : 0.95, t);
+        setLine(words, {
+          ...common, morph: true, length: 0.66 * (q ? 0.7 : 0.93), size: 0.024,
+          at: (t, open) => {
+            const p = sepalPoint(k, q, sAt(t), open);
+            const x = sepalPoint(k, q, sAt(t) + 0.01, open).sub(p).normalize();
+            const w = sepalPoint(k, q + 0.05, sAt(t), open).sub(sepalPoint(k, q - 0.05, sAt(t), open));
+            return { p, x, n: V3().crossVectors(x, w).normalize().multiplyScalar(side) };
+          },
+          tone: (t) => 0.4 + 0.3 * t,
+          delay: (t) => sepalDelay(sAt(t)),
+        });
+      }
+    }
+
+    // leaves: three lines of text between each pair of veins
+    for (const leaf of LEAVES) {
+      for (let r = 0; r < VEINS * 4; r++) {
+        if (r % 4 === 0) continue;
+        const s = STALK + ((1 - STALK) * r) / (VEINS * 4);
+        for (const half of [1, -1]) {
+          const q0 = 0.07, q1 = 0.9;
+          const a = leafPoint(leaf, half * q0, s), b = leafPoint(leaf, half * q1, s);
+          setLine(words, {
+            ...common, length: a.distanceTo(b), size: 0.0285 * leaf.len,
+            at: (t) => {
+              const q = half * lerp(q0, q1, t);
+              const p = leafPoint(leaf, q, s);
+              const along = leafPoint(leaf, q + 0.02 * half, s).sub(p).normalize();
+              const tip = leafPoint(leaf, q, s + 0.01).sub(p);
+              const n = V3().crossVectors(along, tip).normalize();
+              if (n.dot(leaf.n) * side < 0) n.negate();
+              // keep the tops of the letters towards the leaf tip
+              if (V3().crossVectors(n, along).dot(tip) < 0) along.negate();
+              return { p, x: along, n };
+            },
+            tone: (t) => 0.42 + 0.35 * t,
+            delay: () => leafDelay(leaf, s),
+          });
+        }
+      }
+    }
+  }
+  return words;
+}
+
+/* ---------- solid surfaces ---------- */
+
+const KIND = { petal: 0, leaf: 1, plain: 2, sepal: 3 };
+
+/** Solid shapes under the words: they hide whatever is behind, so each one reads. */
+function buildSurface(petals) {
+  const out = { p0: [], p1: [], color: [], info: [], kind: [], index: [] };
+  const c = new THREE.Color();
+  // point(u, v, open), u in [-1,1], v in [0,1]
+  const grid = (nu, nv, kind, point, tone, info, delay) => {
+    const base = out.p0.length / 3;
+    for (let i = 0; i <= nv; i++) {
+      for (let j = 0; j <= nu; j++) {
+        const u = (j / nu) * 2 - 1;
+        const v = i / nv;
+        out.p0.push(...point(u, v, 0).toArray());
+        out.p1.push(...point(u, v, 1).toArray());
+        out.color.push(...tone(u, v).toArray());
+        out.info.push(u, v, info);
+        out.kind.push(kind, delay(v));
+        if (i < nv && j < nu) {
+          const a = base + i * (nu + 1) + j;
+          out.index.push(a, a + 1, a + nu + 1, a + 1, a + nu + 2, a + nu + 1);
+        }
+      }
+    }
+  };
+  const p = new THREE.Vector3();
+  for (const pt of petals) {
+    grid(36, 30, KIND.petal, (u, v, open) => petalPoint(pt, open ? pt.open : pt.bud, u, v, p),
+      (u, v) => petalTone(pt, u, v, 0, c), pt.f, () => 0);
+  }
+  const yAt = (v) => lerp(STEM_BOTTOM, STEM_TOP, v);
+  grid(20, 120, KIND.plain, (u, v) => stemSurface(u * Math.PI, yAt(v), p),
+    () => ramp(GREEN_STOPS, 0.35, c), 0, (v) => stemDelay(yAt(v)));
+  for (let k = 0; k < SEPALS; k++) {
+    grid(8, 24, KIND.sepal, (u, v, open) => sepalPoint(k, u, v, open, p),
+      (u, v) => ramp(GREEN_STOPS, 0.35 + 0.3 * v, c), 0, sepalDelay);
+  }
+  for (const leaf of LEAVES) {
+    grid(28, 200, KIND.leaf, (u, v) => leafPoint(leaf, u, v, p),
+      (u) => ramp(GREEN_STOPS, 0.35 + 0.35 * Math.abs(u), c), 0, (v) => leafDelay(leaf, v));
+  }
+  return out;
 }
 
 /* ---------- builder ---------- */
 
-export function buildRose(phraseCount, rects, { petalCount = 16000, seed = 7 } = {}) {
+export function buildRose(phraseCount, rects, { seed = 7 } = {}) {
   const rng = mulberry32(seed);
-  const leaves = [
-    { y: -0.35, dir: [1, 0.45, 0.35], len: 1.05, count: 900 },
-    { y: -1.45, dir: [-1, 0.4, 0.2], len: 1.25, count: 1000 },
-    { y: 0.55, dir: [-0.5, 0.55, -0.9], len: 0.7, count: 500 },
-  ];
-  const stemRings = 1800;
-  const calyx = 300;
-  const sepalsPer = 130;
-  const sepalCount = 5;
-  const stemTotal =
-    stemRings + calyx + sepalsPer * sepalCount + leaves.reduce((s, l) => s + l.count, 0);
+  const petals = makePetals(rng);
+  const words = layoutPetalWords(petals, phraseCount, rects, rng);
+  const petalCount = words.length;
+  const greens = layoutGreenWords(phraseCount, rects, rng);
+  const stemTotal = greens.length;
   const count = petalCount + stemTotal;
 
   const A = {
@@ -126,7 +432,6 @@ export function buildRose(phraseCount, rects, { petalCount = 16000, seed = 7 } =
 
   const tmp = new THREE.Vector3();
   const col = new THREE.Color();
-  const up = new THREE.Vector3(0, 1, 0);
 
   function scatter(out) {
     const th = rng() * TAU;
@@ -139,16 +444,9 @@ export function buildRose(phraseCount, rects, { petalCount = 16000, seed = 7 } =
     );
   }
 
-  const orthoY = (x, y) => {
-    y.addScaledVector(x, -y.dot(x));
-    if (y.lengthSq() < 1e-8) y.set(0, 1, 0).addScaledVector(x, -x.y);
-    return y.normalize();
-  };
-
   let idx = 0;
-  function push({ p0, p1, x0, x1, y0, y1, color, delay, size, isStem }) {
+  function push({ phrase = Math.floor(rng() * phraseCount), p0, p1, x0, x1, y0, y1, color, delay, size, isStem }) {
     const i = idx++;
-    const phrase = Math.floor(rng() * phraseCount);
     phraseOf[i] = phrase;
     scatter(tmp).toArray(A.aScatter.array, i * 3);
     p0.toArray(A.aP0.array, i * 3);
@@ -164,165 +462,8 @@ export function buildRose(phraseCount, rects, { petalCount = 16000, seed = 7 } =
     A.aRect.array.set(rects.subarray(phrase * 4, phrase * 4 + 4), i * 4);
   }
 
-  /* petals */
-  const petals = makePetals(rng);
-  const weights = petals.map((p) => p.open.L * (p.open.r0 + 0.6 * p.open.L) * p.open.hw);
-  const totalW = weights.reduce((a, b) => a + b, 0);
-  const cum = [];
-  weights.reduce((acc, w) => (cum.push(acc + w / totalW), acc + w / totalW), 0);
+  for (const w of words) push(w);
+  for (const w of greens) push(w);
 
-  const P = new THREE.Vector3(), Pu = new THREE.Vector3(), Pv = new THREE.Vector3();
-  const res = {};
-  const eps = 0.012;
-  function petalFrame(pt, st, u, v, key) {
-    petalPoint(pt, st, u, v, P);
-    petalPoint(pt, st, Math.min(1, u + eps), v, Pu);
-    petalPoint(pt, st, u, Math.min(1, v + eps), Pv);
-    const x = Pu.clone().sub(P);
-    if (x.lengthSq() < 1e-12) x.set(-Math.sin(pt.theta), 0, Math.cos(pt.theta));
-    x.normalize();
-    const y = orthoY(x, Pv.clone().sub(P));
-    res[key] = { p: P.clone(), x, y };
-  }
-
-  for (let n = 0; n < petalCount; n++) {
-    const r = rng();
-    let pi = cum.findIndex((c) => r <= c);
-    if (pi < 0) pi = petals.length - 1;
-    const pt = petals[pi];
-    const u = rng() * 2 - 1;
-    const v = rng();
-    petalFrame(pt, pt.bud, u, v, 'b');
-    petalFrame(pt, pt.open, u, v, 'o');
-    const tone =
-      0.06 + 0.62 * v + 0.2 * pt.f * v + 0.1 * Math.abs(u) - 0.12 * (1 - pt.f) * (1 - v) +
-      (rng() - 0.5) * 0.14;
-    ramp(PETAL_STOPS, tone, col);
-    push({
-      p0: res.b.p, p1: res.o.p, x0: res.b.x, x1: res.o.x, y0: res.b.y, y1: res.o.y,
-      color: col,
-      delay: 0.7 * clamp01(0.55 * pt.f + 0.45 * rng()),
-      size: (0.026 + rng() * 0.028) * (0.85 + 0.4 * pt.f),
-      isStem: false,
-    });
-  }
-
-  /* stem rings */
-  const range = HEAD_Y - 0.2 - STEM_BOTTOM;
-  for (let n = 0; n < stemRings; n++) {
-    const h = rng();
-    const y = STEM_BOTTOM + h * range;
-    const phi = rng() * TAU;
-    const rad = 0.066 - 0.014 * h;
-    const c = stemPoint(y);
-    const p = new THREE.Vector3(c.x + Math.cos(phi) * rad, y, c.z + Math.sin(phi) * rad);
-    ramp(GREEN_STOPS, 0.3 + 0.45 * rng(), col);
-    push({
-      p0: p,
-      x0: new THREE.Vector3(-Math.sin(phi), 0, Math.cos(phi)),
-      y0: up.clone(),
-      color: col,
-      delay: 0.7 * clamp01(0.6 * h + 0.4 * rng()),
-      size: 0.018 + rng() * 0.008,
-      isStem: true,
-    });
-  }
-
-  /* calyx bulb under the head */
-  for (let n = 0; n < calyx; n++) {
-    const s = rng();
-    const y = HEAD_Y - 0.22 + 0.2 * s;
-    const phi = rng() * TAU;
-    const rad = 0.06 + 0.07 * Math.sin(Math.PI * 0.55 * s);
-    const c = stemPoint(y);
-    ramp(GREEN_STOPS, 0.4 + 0.4 * rng(), col);
-    push({
-      p0: new THREE.Vector3(c.x + Math.cos(phi) * rad, y, c.z + Math.sin(phi) * rad),
-      x0: new THREE.Vector3(-Math.sin(phi), 0, Math.cos(phi)),
-      y0: up.clone(),
-      color: col,
-      delay: 0.7 * clamp01(0.6 + 0.4 * rng()),
-      size: 0.018,
-      isStem: true,
-    });
-  }
-
-  /* sepals: hug the bud, then curl outward and down as it blooms */
-  for (let k = 0; k < sepalCount; k++) {
-    const a = (k * TAU) / sepalCount + 0.3;
-    const rh = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    const tg = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
-    const base = new THREE.Vector3(0, HEAD_Y - 0.06, 0);
-    const openPt = (s, lat) =>
-      base.clone()
-        .addScaledVector(rh, 0.1 + 0.8 * s)
-        .addScaledVector(up, 0.18 * s - 0.62 * s * s)
-        .addScaledVector(tg, 0.12 * Math.sin(Math.PI * s) + lat);
-    const budPt = (s, lat) =>
-      base.clone()
-        .addScaledVector(rh, 0.1 + 0.17 * Math.sin(Math.PI * 0.6 * s))
-        .addScaledVector(up, 0.5 * s)
-        .addScaledVector(tg, lat);
-    for (let n = 0; n < sepalsPer; n++) {
-      const s = rng();
-      const lat = (rng() - 0.5) * 0.07 * (1 - s);
-      const p0 = budPt(s, lat), p1 = openPt(s, lat);
-      const x0 = budPt(s + 0.01, lat).sub(p0).normalize();
-      const x1 = openPt(s + 0.01, lat).sub(p1).normalize();
-      ramp(GREEN_STOPS, 0.35 + 0.45 * s + 0.1 * rng(), col);
-      push({
-        p0, p1, x0, x1,
-        y0: orthoY(x0, tg.clone()),
-        y1: orthoY(x1, tg.clone()),
-        color: col,
-        delay: 0.7 * clamp01(0.7 + 0.3 * s * rng()),
-        size: 0.018 + rng() * 0.006,
-        isStem: true,
-      });
-    }
-  }
-
-  /* leaves: words run along the veins, midrib and edge */
-  for (const leaf of leaves) {
-    const base = stemPoint(leaf.y);
-    const d = new THREE.Vector3(...leaf.dir).normalize();
-    const side = new THREE.Vector3().crossVectors(d, up).normalize();
-    const N = new THREE.Vector3().crossVectors(side, d).normalize();
-    const len = leaf.len;
-    const width = (s) => len * 0.28 * Math.pow(Math.sin(Math.PI * Math.pow(clamp01(s), 0.75)), 0.9);
-    const leafPt = (s, t, sgn) => {
-      const w = width(s);
-      return base.clone()
-        .addScaledVector(d, len * s + 0.55 * w * t)
-        .addScaledVector(up, -0.22 * len * s * s)
-        .addScaledVector(side, sgn * w * t)
-        .addScaledVector(N, len * 0.08 * t * t + len * 0.06 * Math.sin(Math.PI * s));
-    };
-    const hLeaf = (leaf.y - STEM_BOTTOM) / range;
-    for (let n = 0; n < leaf.count; n++) {
-      const kind = rng();
-      const sgn = rng() < 0.5 ? -1 : 1;
-      let s, t, alongS;
-      if (kind < 0.14) {
-        s = 0.02 + rng() * 0.94; t = 0; alongS = true; // midrib
-      } else if (kind < 0.34) {
-        s = 0.02 + rng() * 0.96; t = 1; alongS = true; // edge
-      } else {
-        s = 0.06 + Math.floor(rng() * 11) * 0.083 + (rng() - 0.5) * 0.012; t = rng(); alongS = false; // vein
-      }
-      const p = leafPt(s, t, sgn);
-      const x = (alongS ? leafPt(s + 0.01, t, sgn) : leafPt(s, t + 0.02, sgn)).sub(p).normalize();
-      const y = new THREE.Vector3().crossVectors(N, x).normalize();
-      ramp(GREEN_STOPS, (alongS ? 0.65 : 0.3 + 0.4 * t) + (rng() - 0.5) * 0.15, col);
-      push({
-        p0: p, x0: x, y0: y,
-        color: col,
-        delay: 0.7 * clamp01(0.3 * hLeaf + 0.45 * s + 0.2 * rng()),
-        size: 0.017 + rng() * 0.009,
-        isStem: true,
-      });
-    }
-  }
-
-  return { attributes: A, count, petalCount, stemCount: stemTotal, phraseOf };
+  return { attributes: A, surface: buildSurface(petals), count, petalCount, stemCount: stemTotal, phraseOf };
 }

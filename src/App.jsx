@@ -11,6 +11,7 @@ export default function App() {
   const canvasRef = useRef(null);
   const engineRef = useRef(null);
   const padRef = useRef(null);
+  const timeRef = useRef(0);
   const [t, setT] = useState(0);
   const [counts, setCounts] = useState(null);
   const [sound, setSound] = useState(false);
@@ -19,12 +20,15 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const startTime = parseFloat(params.get('t') || '0') || 0;
+    timeRef.current = startTime;
     let lastQ = -1;
     const engine = createEngine(canvasRef.current, {
       phrases: PHRASES,
       startTime,
+      songTime: () => padRef.current?.time() ?? null,
       frozen: params.has('freeze'),
       onTick: (time) => {
+        timeRef.current = time;
         const q = Math.round(time * 20) / 20;
         if (q !== lastQ) {
           lastQ = q;
@@ -55,14 +59,14 @@ export default function App() {
   const langsShown = Math.min(PHRASES.length, script.filter((l) => l.kind === 'add' && l.t <= t).length);
   const total = counts?.count ?? 0;
 
-  const seek = (s) => engineRef.current?.seek(s);
-  const replay = () => {
-    seek(0);
-    padRef.current?.restart();
+  const seek = (s) => {
+    engineRef.current?.seek(s);
+    padRef.current?.seek(s);
   };
+  const replay = () => seek(0);
   const toggleSound = async () => {
     if (!padRef.current) padRef.current = createSoundtrack();
-    const r = await padRef.current.toggle();
+    const r = await padRef.current.toggle(() => timeRef.current);
     setSound(r.on);
     setSource(r.source);
   };

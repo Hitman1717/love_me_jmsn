@@ -6,7 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildAtlas, ATLAS_W, ATLAS_H } from './atlas';
 import { buildRose } from './geometry';
-import { vertexShader, fragmentShader } from './shaders';
+import { vertexShader, fragmentShader, petalVertexShader, petalFragmentShader } from './shaders';
 import { cameraAt, uniformsAt, END } from './timeline';
 import { READ_LANGS } from './phrases';
 
@@ -14,7 +14,7 @@ import { READ_LANGS } from './phrases';
  * Owns the WebGL side: renderer, the instanced word-rose, camera choreography.
  * Everything visual is a pure function of the timeline time t, so seeking is free.
  */
-export function createEngine(canvas, { phrases, onTick, startTime = 0, frozen = false }) {
+export function createEngine(canvas, { phrases, onTick, songTime, startTime = 0, frozen = false }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   // pure black: the composer's render target clears without colour conversion,
@@ -42,9 +42,10 @@ export function createEngine(canvas, { phrases, onTick, startTime = 0, frozen = 
     uGather: { value: 0 },
     uStem: { value: 0 },
     uOpen: { value: 0 },
+    uPulse: { value: 0 },
     uHighlight: { value: -1 },
     uHighlightAmt: { value: 0 },
-    uOpacity: { value: 0.55 },
+    uOpacity: { value: 1 },
     uAtlas: { value: atlas.texture },
     uAtlasSize: { value: new THREE.Vector2(ATLAS_W, ATLAS_H) },
   };
@@ -60,7 +61,30 @@ export function createEngine(canvas, { phrases, onTick, startTime = 0, frozen = 
   mesh.frustumCulled = false;
   scene.add(mesh);
 
+  const surfGeo = new THREE.BufferGeometry();
+  surfGeo.setIndex(rose.surface.index);
+  surfGeo.setAttribute('position', new THREE.Float32BufferAttribute(rose.surface.p1, 3));
+  surfGeo.setAttribute('aP0', new THREE.Float32BufferAttribute(rose.surface.p0, 3));
+  surfGeo.setAttribute('aP1', surfGeo.attributes.position);
+  surfGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(rose.surface.color, 3));
+  surfGeo.setAttribute('aInfo', new THREE.Float32BufferAttribute(rose.surface.info, 3));
+  surfGeo.setAttribute('aKind', new THREE.Float32BufferAttribute(rose.surface.kind, 2));
+  const surfMat = new THREE.ShaderMaterial({
+    vertexShader: petalVertexShader,
+    fragmentShader: petalFragmentShader,
+    uniforms, // shared with the words
+    side: THREE.DoubleSide,
+    polygonOffset: true, // sit just behind the words
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
+  const surface = new THREE.Mesh(surfGeo, surfMat);
+  surface.frustumCulled = false;
+  scene.add(surface);
+
   const composer = new EffectComposer(renderer);
+  composer.renderTarget1.samples = 4; // smooth petal edges
+  composer.renderTarget2.samples = 4;
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.3, 0.4, 0.78);
   composer.addPass(bloom);
@@ -103,6 +127,7 @@ export function createEngine(canvas, { phrases, onTick, startTime = 0, frozen = 
     uniforms.uGather.value = u.gather;
     uniforms.uStem.value = u.stem;
     uniforms.uOpen.value = u.open;
+    uniforms.uPulse.value = u.pulse;
     uniforms.uHighlight.value = u.highlight;
     uniforms.uHighlightAmt.value = u.highlightAmt;
     if (!free) {
@@ -121,7 +146,11 @@ export function createEngine(canvas, { phrases, onTick, startTime = 0, frozen = 
     last = now;
     uniforms.uTime.value += dt;
     if (playing && t < END) {
-      t = Math.min(END, t + dt);
+      t += dt;
+      // While the song plays it is the master clock: ease out small drift, jump over big gaps.
+      const st = songTime?.();
+      if (st != null) t += Math.abs(st - t) > 0.25 ? st - t : (st - t) * 0.15;
+      t = Math.max(0, Math.min(END, t));
     }
     if (t >= END && !free && !frozen) {
       free = true;
@@ -153,6 +182,8 @@ export function createEngine(canvas, { phrases, onTick, startTime = 0, frozen = 
       geo.dispose();
       quad.dispose();
       material.dispose();
+      surfGeo.dispose();
+      surfMat.dispose();
       atlas.texture.dispose();
       composer.dispose();
       renderer.dispose();

@@ -1,4 +1,5 @@
 import { createPad } from './audio';
+import { SONG_OFFSET } from './rose/timeline';
 
 // Put your own copy of the song here: public/music/love-me.mp3
 export const SONG_URL = '/music/love-me.mp3';
@@ -16,6 +17,7 @@ export function createSoundtrack() {
   let usePad = false;
   let pad = null;
   let on = false;
+  let synced = false; // false until the song has jumped to the animation's position
   let fadeId = 0;
 
   const fadeTo = (target, ms = 1200) => {
@@ -23,7 +25,7 @@ export function createSoundtrack() {
     const from = audio.volume;
     const start = performance.now();
     const step = (now) => {
-      const k = Math.min(1, (now - start) / ms);
+      const k = Math.min(1, Math.max(0, (now - start) / ms)); // a frame's timestamp can precede start
       audio.volume = from + (target - from) * k;
       if (k < 1) fadeId = requestAnimationFrame(step);
       else if (target === 0) audio.pause();
@@ -32,13 +34,19 @@ export function createSoundtrack() {
   };
 
   return {
-    /** Returns { on, source } where source is 'song' or 'pad'. */
-    async toggle() {
+    /**
+     * Returns { on, source } where source is 'song' or 'pad'.
+     * getTime gives the animation time, so the song joins in sync with the rose.
+     */
+    async toggle(getTime) {
       on = !on;
       if (!usePad) {
         if (on) {
           try {
+            synced = false;
             await audio.play();
+            audio.currentTime = SONG_OFFSET + getTime();
+            synced = true;
             fadeTo(0.85);
             return { on, source: 'song' };
           } catch {
@@ -53,8 +61,13 @@ export function createSoundtrack() {
       await pad.toggle();
       return { on, source: 'pad' };
     },
-    restart() {
-      if (!usePad) audio.currentTime = 0;
+    seek(t) {
+      if (!usePad) audio.currentTime = SONG_OFFSET + t;
+    },
+    /** Song position on the animation timeline, or null when it isn't driving. */
+    time() {
+      if (!on || !synced || usePad || audio.paused || audio.seeking) return null;
+      return audio.currentTime - SONG_OFFSET;
     },
     close() {
       cancelAnimationFrame(fadeId);

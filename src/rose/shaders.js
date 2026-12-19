@@ -3,6 +3,7 @@ uniform float uTime;
 uniform float uGather;
 uniform float uStem;
 uniform float uOpen;
+uniform float uPulse;
 uniform float uHighlight;
 uniform float uHighlightAmt;
 uniform vec2 uAtlasSize;
@@ -66,17 +67,19 @@ void main() {
   vec2 px = (aRect.zw - aRect.xy) * uAtlasSize;
   float aspect = px.x / px.y;
   // long phrases get smaller once woven, so they hug the surface instead of sticking out
-  float base = mix(aMeta.z, min(aMeta.z, 0.24 / aspect), p);
+  float base = mix(aMeta.z, min(aMeta.z, 0.27 / aspect), p);
   float size = base * mix(1.6, 1.0, p) * (1.0 + hl * 0.9);
 
-  vec3 world = c + X * (position.x * size * aspect) + Y * (position.y * size);
+  // aX0/aX1 carry a width scale in their length (words are narrower on the closed bud)
+  float squeeze = mix(1.0, mix(length(aX0), length(aX1), uOpen), p);
+  vec3 world = c + X * (position.x * size * aspect * squeeze) + Y * (position.y * size);
   vec4 mv = viewMatrix * vec4(world, 1.0);
   gl_Position = projectionMatrix * mv;
 
   vUv = mix(aRect.xy, aRect.zw, uv);
   vec3 col = mix(aColor, vec3(1.0, 0.96, 0.97) * 1.7, hl);
   float dim = 1.0 - 0.72 * uHighlightAmt * (1.0 - isHl);
-  vColor = col * dim;
+  vColor = col * dim * mix(1.2, 1.0, aMeta.w) * (1.0 + 0.35 * uPulse * (1.0 - aMeta.w));
 
   float nearFade = smoothstep(0.1, 0.45, -mv.z);
   vAlpha = vis * nearFade * mix(0.75, 1.0, p);
@@ -91,8 +94,69 @@ varying vec3 vColor;
 varying float vAlpha;
 
 void main() {
-  float a = texture2D(uAtlas, vUv).r * vAlpha * uOpacity;
+  float a = min(1.0, texture2D(uAtlas, vUv).r * vAlpha * uOpacity);
   if (a < 0.01) discard;
   gl_FragColor = vec4(vColor, a);
+}
+`;
+
+export const petalVertexShader = /* glsl */ `
+uniform float uOpen;
+attribute vec3 aP0;
+attribute vec3 aP1;
+attribute vec3 aColor;
+attribute vec3 aInfo; // u, v, layer (0 heart .. 1 outside)
+attribute vec2 aKind; // 0 petal, 1 leaf, 2 stem, 3 sepal; delay
+varying vec3 vColor;
+varying vec3 vInfo;
+varying vec2 vKind;
+void main() {
+  vColor = aColor;
+  vInfo = aInfo;
+  vKind = aKind;
+  gl_Position = projectionMatrix * viewMatrix * vec4(mix(aP0, aP1, uOpen), 1.0);
+}
+`;
+
+export const petalFragmentShader = /* glsl */ `
+uniform float uGather;
+uniform float uStem;
+uniform float uPulse;
+uniform float uHighlightAmt;
+varying vec3 vColor;
+varying vec3 vInfo;
+varying vec2 vKind;
+
+const float STALK = 0.1; // keep in step with geometry.js
+const float VEINS = 10.0;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  float green = step(0.5, vKind.x);
+  // dissolve in as the words on this part land
+  float k = mix(
+    smoothstep(0.25, 0.65, uGather - 0.35 * vInfo.z),
+    smoothstep(0.12, 0.3, uStem - vKind.y), green);
+  if (hash(floor(vInfo.xy * 90.0) + vInfo.z * 17.0) >= k) discard;
+  // a dark outline separates each petal from the one behind it
+  float gap = smoothstep(0.0, 0.035, min(1.0 - vInfo.y, (1.0 - abs(vInfo.x)) * 0.8));
+  float body = 0.3 * gap * smoothstep(0.0, 0.5, vInfo.y + 0.15);
+  float edge = 1.0 - abs(vInfo.x);
+  if (vKind.x > 2.5) {
+    body = 0.3 * smoothstep(0.0, 0.25, edge);
+  } else if (vKind.x > 1.5) {
+    body = 0.3;
+  } else if (vKind.x > 0.5) {
+    // leaf blade: dark between bright veins, with a light serrated edge
+    float b = (vInfo.y - STALK) / (1.0 - STALK);
+    float row = b * VEINS;
+    float vein = 1.0 - smoothstep(0.03, 0.1, abs(row - floor(row + 0.5)));
+    vein *= step(0.0, b) * smoothstep(0.0, 0.2, edge);
+    float rib = 1.0 - smoothstep(0.02, 0.05, abs(vInfo.x));
+    rib = max(rib, 1.0 - step(0.0, b));
+    float lip = 1.0 - smoothstep(0.03, 0.07, edge);
+    body = 0.22 + 0.75 * max(rib, max(0.65 * vein, 0.7 * lip));
+  }
+  gl_FragColor = vec4(vColor * body * (1.0 + 0.35 * uPulse * (1.0 - green)) * (1.0 - 0.72 * uHighlightAmt), 1.0);
 }
 `;

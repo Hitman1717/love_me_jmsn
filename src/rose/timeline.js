@@ -13,11 +13,39 @@ export const READ_START = 20;
 export const READ_STEP = 2;
 export const QUOTE_AT = 31;
 
+/* ---------- music sync ---------- */
+
+// Seconds into public/music/love-me.mp3 where "LOVE (me)" is sung, measured from
+// the audio. The first is the chorus landing: "I want you to LOVE ME".
+const LOVE_ME_IN_SONG = [108.11, 111.06, 114.04, 117.04, 120.04, 122.98, 125.97, 128.97, 131.98];
+const BLOOM_AT = 11;
+/** Song position that plays at timeline 0, so the first "love me" lands on the bloom. */
+export const SONG_OFFSET = LOVE_ME_IN_SONG[0] - BLOOM_AT;
+export const LOVE_BEATS = LOVE_ME_IN_SONG.map((s) => s - SONG_OFFSET);
+// How far each of the first "love me"s pushes the petals open (sums to 1).
+const OPEN_STEPS = [0.5, 0.3, 0.2];
+const OPEN_TIME = 2.6;
+
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
-const smooth = (x) => {
-  const t = clamp01(x);
-  return t * t * t * (t * (t * 6 - 15) + 10);
-};
+
+// Fast attack right on the beat, then a long settle.
+function openAt(t) {
+  let open = 0;
+  OPEN_STEPS.forEach((amount, i) => {
+    open += amount * (1 - Math.pow(1 - clamp01((t - LOVE_BEATS[i]) / OPEN_TIME), 3));
+  });
+  return open;
+}
+
+// 0..1 glow that flares on every "love me" and fades before the next.
+function pulseAt(t) {
+  let pulse = 0;
+  for (const b of LOVE_BEATS) {
+    const d = t - b;
+    if (d >= 0 && d < 2.5) pulse = clamp01(d / 0.08) * Math.exp(-d * 2.4);
+  }
+  return pulse;
+}
 
 export function phaseAt(t) {
   let cur = PHASES[0];
@@ -29,7 +57,8 @@ export function phaseAt(t) {
 export function uniformsAt(t, readPhraseIdx) {
   const gather = clamp01((t - 0.3) / 5.6);
   const stem = clamp01((t - 6) / 4.6);
-  const open = smooth((t - 11) / 5.5);
+  const open = openAt(t);
+  const pulse = pulseAt(t);
   let highlight = -1;
   let highlightAmt = 0;
   const r = readAt(t);
@@ -37,7 +66,7 @@ export function uniformsAt(t, readPhraseIdx) {
     highlight = readPhraseIdx[r.slot];
     highlightAmt = clamp01(r.local / 0.35) * (1 - clamp01((r.local - 1.6) / 0.4));
   }
-  return { gather, stem, open, highlight, highlightAmt };
+  return { gather, stem, open, pulse, highlight, highlightAmt };
 }
 
 /** Which language is being "read" at time t (index into READ_LANGS + local time). */
@@ -55,9 +84,9 @@ const keys = [
   { t: 3, p: V(1.4, 1.7, 8.6), q: V(0, 1.4, 0) },
   { t: 6, p: V(2.8, 1.1, 7.2), q: V(0, 0.7, 0) },
   { t: 8.5, p: V(1.9, -0.6, 7.0), q: V(0, -0.2, 0) },
-  { t: 11, p: V(0, 0.7, 7.4), q: V(0, 0.2, 0) },
-  { t: 13.5, p: V(0.5, 3.8, 2.6), q: V(0, 1.85, 0) },
-  { t: 16, p: V(-1.7, 3.3, 0.9), q: V(0, 1.9, 0) },
+  { t: 11, p: V(0, 2.1, 5.2), q: V(0, 1.5, 0) },
+  { t: 13.9, p: V(0.5, 3.2, 4.0), q: V(0, 1.75, 0) },
+  { t: 16.4, p: V(-1.7, 3.3, 1.9), q: V(0, 1.85, 0) },
   { t: 18, p: V(-2.0, 1.0, 1.7), q: V(0, 1.45, 0) },
 ];
 for (let i = 0; i < READ_LANGS.length; i++) {
@@ -66,8 +95,8 @@ for (let i = 0; i < READ_LANGS.length; i++) {
   keys.push({ t: t0, p: V(Math.sin(phi) * 2.4, 2.8, Math.cos(phi) * 2.4), q: V(Math.sin(phi) * 0.3, 1.85, Math.cos(phi) * 0.3) });
   keys.push({ t: t0 + 1.7, p: V(Math.sin(phi + 0.2) * 2.2, 2.75, Math.cos(phi + 0.2) * 2.2), q: V(Math.sin(phi) * 0.3, 1.85, Math.cos(phi) * 0.3) });
 }
-keys.push({ t: 30, p: V(0, 1.5, 6.9), q: V(0, 0.55, 0) });
-keys.push({ t: END, p: V(1.3, 1.2, 6.6), q: V(0, 0.55, 0) });
+keys.push({ t: 30, p: V(0, 4.0, 5.2), q: V(0, 0.95, 0) });
+keys.push({ t: END, p: V(1.2, 3.7, 4.9), q: V(0, 0.85, 0) });
 
 const posCurve = new THREE.CatmullRomCurve3(keys.map((k) => k.p), false, 'centripetal');
 const tgtCurve = new THREE.CatmullRomCurve3(keys.map((k) => k.q), false, 'centripetal');
