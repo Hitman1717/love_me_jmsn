@@ -12,8 +12,8 @@ export const PHASES = [
 export const END = 51;
 export const READ_START = 20;
 export const READ_STEP = 2;
-// the quote closes the single rose, then returns under the finished bouquet
-export const quoteAt = (t) => (t >= 31 && t < 34.6) || t >= 46.78;
+// the quote goes with the finished bouquet
+export const quoteAt = (t) => t >= 46.78;
 
 /* ---------- music sync ---------- */
 
@@ -50,6 +50,18 @@ function pulseAt(t) {
   }
   return pulse;
 }
+
+/* ---------- "I love you" over the single rose ---------- */
+
+// Like a phone's hello screen: a new language on every beat of the song.
+export const LOVE_LINES = [
+  'English', ...READ_LANGS, 'Korean', 'Italian', 'Japanese', 'Arabic', 'German', 'Tamil',
+];
+const BEAT = (LOVE_BEATS[9] - LOVE_BEATS[7]) / 8;
+const LOVE_LINES_START = LOVE_BEATS[7] - 2 * BEAT;
+
+/** Index into LOVE_LINES of the line showing at time t; out of range before and after. */
+export const loveLineAt = (t) => Math.floor((t - LOVE_LINES_START) / BEAT);
 
 /* ---------- bouquet ---------- */
 

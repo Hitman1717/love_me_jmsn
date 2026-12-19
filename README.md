@@ -1,10 +1,8 @@
 # ILU
 
-A blush pink rose (dark pink rims fading to white, then light yellow) woven from over 8,800 "I love you" phrases in 142 languages. Built with React and three.js.
+A blush pink rose (dark pink rims fading to white, then light yellow) woven from over 9,000 "I love you" phrases in 142 languages. Built with React and three.js.
 
-The rose grows in six chapters (bud, stem, bloom, read, love and bouquet). The words drift in and weave the bud, stem and leaves. The petals then open, and the camera stops to read a few languages. The love chapter shows the full rose and a quote. Then 16 more roses weave in and open on the next "love me"s, and paper and a ribbon wrap them into a bouquet of over 96,000 phrases.
-
-Telugu, Hindi, Punjabi, French and Spanish appear most often and are lit in gold. Change `READ_LANGS` in `src/rose/phrases.js` to pick other favourites.
+The rose grows in six chapters (bud, stem, bloom, read, love and bouquet). The words drift in and weave the bud, stem and leaves. The petals then open, and the camera stops to read a few languages. The love chapter shows the full rose and "I love you" changing language on every beat. Then 16 more roses weave in and open on the next "love me"s, and paper and a ribbon wrap them into a bouquet of over 97,000 phrases, with a closing quote.
 
 ## Run it
 

@@ -105,6 +105,19 @@ body {
   transition: opacity 1.6s ease, transform 1.6s ease; pointer-events: none;
   text-shadow: 0 2px 20px rgba(0, 0, 0, 0.9);
 }
+/* stacked lines: the old one slides up and out while the new one rises into place */
+.love-line {
+  position: absolute; top: 24px; left: 12px; right: 12px; height: 64px; margin: 0;
+  display: grid; place-items: center; text-align: center; pointer-events: none;
+  /* San Francisco on Apple devices, Inter elsewhere; other scripts fall back per glyph */
+  font: 600 clamp(30px, 3.6vw, 46px)/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Nirmala UI', 'Noto Sans', system-ui, sans-serif;
+  letter-spacing: -0.02em; color: var(--ink); text-shadow: 0 2px 20px rgba(0, 0, 0, 0.9);
+  opacity: 0; filter: blur(5px); transform: translateY(20px);
+  transition: opacity 0.28s ease-out, filter 0.28s ease-out, transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.love-line.script { font-size: clamp(22px, 2.7vw, 34px); letter-spacing: 0; }
+.love-line.past { transform: translateY(-20px); }
+.love-line.show { opacity: 1; filter: none; transform: none; }
 .quote.top { top: 34px; bottom: auto; }
 .quote.show { opacity: 1; transform: none; }
 

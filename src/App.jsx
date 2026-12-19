@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PHRASES } from './rose/phrases';
 import { createEngine } from './rose/engine';
-import { PHASES, END, quoteAt, phaseAt, readAt, buildScript, uniformsAt } from './rose/timeline';
+import { PHASES, END, LOVE_LINES, loveLineAt, quoteAt, phaseAt, readAt, buildScript, uniformsAt } from './rose/timeline';
 import { createSoundtrack } from './song';
 
 const fmt = (n) => n.toLocaleString('en-US');
@@ -128,7 +128,23 @@ export default function App() {
           </div>
         )}
 
-        <p className={`quote${quoteAt(t) ? ' show' : ''}${phase === 'bouquet' ? ' top' : ''}`}>
+        {LOVE_LINES.map((lang, i) => {
+          const { text, rtl } = PHRASES.find((p) => p.lang === lang);
+          const latin = /^[\u0000-\u024f]+$/.test(text);
+          const now = loveLineAt(t);
+          const state = i === now ? ' show' : i < now ? ' past' : '';
+          return (
+            <p
+              key={lang}
+              dir={rtl ? 'rtl' : undefined}
+              className={`love-line${latin ? '' : ' script'}${state}`}
+              aria-hidden={i !== now}
+            >
+              {text}
+            </p>
+          );
+        })}
+        <p className={`quote top${quoteAt(t) ? ' show' : ''}`}>
           Love has no language,
           <br />
           yet every language knows how to say it.

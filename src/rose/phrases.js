@@ -144,8 +144,5 @@ export const PHRASES = [
   { lang: 'Tok Pisin', text: 'Mi laikim yu tumas' },
 ];
 
-// The special ones: they appear far more often, glow on the flowers, and are the
-// languages the camera stops to "read" in the read chapter.
+// Languages the camera stops to "read" in the read chapter.
 export const READ_LANGS = ['Telugu', 'Hindi', 'Punjabi', 'French', 'Spanish'];
-export const FAVOURITES = READ_LANGS.map((lang) => PHRASES.findIndex((p) => p.lang === lang));
-export const FAVOURITE_SHARE = 0.3; // how often a word is picked from the favourites
